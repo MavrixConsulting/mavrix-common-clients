@@ -133,7 +133,7 @@ namespace Mavrix.Common.Dataverse.Repositories
 		/// <inheritdoc />
 		public async ValueTask DisassociateLinkEntityAsync(Guid sourceKey, string relationshipName, Guid targetKey, CancellationToken cancellationToken)
 		{
-			var uri = $"{_setName}{sourceKey}/{relationshipName}({targetKey})/$ref";
+			var uri = $"{_setName}({sourceKey})/{relationshipName}({targetKey})/$ref";
 			await _client.DeleteAsync(uri, cancellationToken);
 		}
 

@@ -183,6 +183,8 @@ await _accounts.DisassociateLinkEntityAsync(accountId, "contact_customer_account
 await _accounts.RemoveReferenceValueAsync(accountId, "primarycontactid", ct);
 ```
 
+The disassociation example sends `DELETE accounts({accountId})/contact_customer_accounts({contactId})/$ref`.
+
 ## Update vs Upsert
 ```
 await _accounts.UpdateAsync(id, partialEntity, ct); // PATCH (If-Match: *)
