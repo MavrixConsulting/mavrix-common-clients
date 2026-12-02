@@ -5,7 +5,8 @@ Provides:
 - `IDataverseHttpClient` (Managed Identity auth & retry handling)
 - Generic repository `IDataverseRepository<T>` for CRUD, upsert, delete, associations
 - `IDataverseBatchService` for atomic multi-operation change sets across tables
-- Fluent OData query builder (select, filter, expand, order, apply, top, count, annotations)
+- Fluent OData query builder (select, filter, expand, order, apply, top, count)
+- Typed read and write request options with support for additional headers
 - DTO base + attribute (`DataverseTable` + `DataverseSetNameAttribute`)
 - Deserialization model for Dataverse RemoteExecutionContext (Service Bus plugin messages)
 
@@ -133,15 +134,17 @@ public class AccountService
     public AccountService(IDataverseRepository<Account> accounts) => _accounts = accounts;
 
     public Task<Guid?> CreateAsync(string name, CancellationToken ct) =>
-        _accounts.CreateAsync(new Account { Name = name }, ct).AsTask();
+        _accounts.CreateAsync(new Account { Name = name }, cancellationToken: ct).AsTask();
 
     public Task<Account?> GetAsync(Guid id, CancellationToken ct)
     {
         var qb = new DataverseQueryBuilder().Select("accountid","name");
-        return _accounts.GetAsync(id, qb, ct).AsTask();
+        return _accounts.GetAsync(id, qb, cancellationToken: ct).AsTask();
     }
 }
 ```
+
+`GetAsync` returns `null` when the record does not exist (Dataverse error `0x80040217`). Other errors, including other 404 responses such as an invalid entity set name, still throw `DataverseException`.
 
 ## Query Builder Examples
 Select + filter + top:
@@ -150,15 +153,18 @@ var qb = new DataverseQueryBuilder()
     .Select("accountid","name")
     .Filter(new FilterBuilder("statecode eq 0").And("name eq 'Test'"))
     .Top(10);
-await foreach (var acc in _accounts.GetListAsync(qb, ct)) { }
+await foreach (var acc in _accounts.GetListAsync(qb, cancellationToken: ct)) { }
 ```
-Expand + nested select + annotations:
+Expand + nested select + read request options:
 ```
 var qb = new DataverseQueryBuilder()
     .Select("accountid","name")
-    .AddExpand(new ExpandBuilder("primarycontactid").WithSelect("fullname","emailaddress1"))
-    .SetIncludeAnnotations();
-var account = await _accounts.GetAsync(id, qb, ct);
+    .AddExpand(new ExpandBuilder("primarycontactid").WithSelect("fullname","emailaddress1"));
+var account = await _accounts.GetAsync(
+    id,
+    qb,
+    new DataverseReadOptions { IncludeAnnotations = "*" },
+    cancellationToken: ct);
 ```
 Order + count:
 ```
@@ -244,6 +250,29 @@ Notes:
 - Operations are executed in order and rolled back if one fails.
 - Use `contentId` + `$n` references when one operation depends on a created record URI.
 - Alternate keys are supported through `DataverseKey` in typed overloads, for example `new DataverseKey("emailaddress1", "ada@example.com")`.
+- Headers on the outer `$batch` request are not applied to the operations inside it, so HTTP handlers cannot add per-operation headers. Pass write options per operation, or set change-set defaults (below).
+
+### Change set default write options
+Pass `DataverseWriteOptions` to apply options to every operation in the change set, for example to bypass synchronous custom logic during migrations. Options passed to an individual operation override matching defaults.
+
+```
+var bypassOptions = new DataverseWriteOptions
+{
+    BypassBusinessLogic = DataverseBypassLogic.CustomSync
+};
+
+var result = await _batchService
+    .CreateChangeSet(bypassOptions)
+    .Update(new DataverseKey("emailaddress1", "ada@example.com"), new Contact(), contentId: 1)
+    .Create(new Account(), contentId: 2)
+    .ExecuteAsync(ct);
+```
+
+The caller needs the `prvBypassCustomBusinessLogic` privilege. When mocking `IDataverseBatchService`, forward the argument so the recorded change set receives the same defaults:
+```
+batchService.CreateChangeSet(Arg.Any<DataverseWriteOptions?>())
+    .Returns(ci => realBatchService.CreateChangeSet(ci.Arg<DataverseWriteOptions?>()));
+```
 
 ### Batch testability seam
 - Inspect built operations before execution in tests by using `IDataverseChangeSet`:
@@ -333,11 +362,14 @@ builder.Services.AddDataverseClient(builder.Configuration, useManagedIdentity: f
 - Automatic retry (HTTP 429) with exponential backoff (max 3).
 - `AddDataverseDefaultLoggingSettings()` suppresses noisy `HttpClient` traces (keeps warnings+).
 
-## Include Annotations
-Add `Prefer: odata.include-annotations="*"` via:
+## Request Options
+Read and write methods accept typed Dataverse options and an escape hatch for additional headers. For example, read options can request annotations and page size; write options can bypass custom business logic:
 ```
-var qb = new DataverseQueryBuilder().SetIncludeAnnotations();
+var readOptions = new DataverseReadOptions { IncludeAnnotations = "*", MaxPageSize = 5000 };
+var writeOptions = new DataverseWriteOptions { BypassBusinessLogic = DataverseBypassLogic.CustomSync };
+await _accounts.UpdateAsync(id, account, writeOptions, cancellationToken: ct);
 ```
+Use `AdditionalHeaders` for headers not represented by typed properties. The client protects protocol headers that it controls.
 
 ## Error Handling
 Throws:

@@ -1,5 +1,6 @@
 using Mavrix.Common.Dataverse.CustomAttributes;
 using Mavrix.Common.Dataverse.DTO;
+using Mavrix.Common.Dataverse.Options;
 using System.Collections.ObjectModel;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -55,16 +56,16 @@ namespace Mavrix.Common.Dataverse.Batch
 		/// <param name="payload">DTO payload to serialize as JSON.</param>
 		/// <param name="jsonSerializerOptions">JSON serializer options.</param>
 		/// <param name="contentId">Optional content-id used for later <c>$n</c> references.</param>
-		/// <param name="headers">Optional operation headers.</param>
+		/// <param name="options">Optional Dataverse write request options.</param>
 		/// <returns>A configured batch operation.</returns>
 		public static DataverseBatchOperation Create<TTable>(
 			TTable payload,
 			JsonSerializerOptions jsonSerializerOptions,
 			int? contentId = null,
-			IReadOnlyDictionary<string, string>? headers = null)
+			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable
 		{
-			return new DataverseBatchOperation(HttpMethod.Post, GetSetName<TTable>(), CreateJsonContent(payload, jsonSerializerOptions), contentId, headers);
+			return new DataverseBatchOperation(HttpMethod.Post, GetSetName<TTable>(), CreateJsonContent(payload, jsonSerializerOptions), contentId, GetHeaders(options));
 		}
 
 		/// <summary>
@@ -75,14 +76,14 @@ namespace Mavrix.Common.Dataverse.Batch
 		/// <param name="payload">DTO payload to serialize as JSON.</param>
 		/// <param name="jsonSerializerOptions">JSON serializer options.</param>
 		/// <param name="contentId">Optional content-id used for later <c>$n</c> references.</param>
-		/// <param name="headers">Optional operation headers. This operation always applies <c>If-Match: *</c>.</param>
+		/// <param name="options">Optional Dataverse write request options. This operation always applies <c>If-Match: *</c>.</param>
 		/// <returns>A configured batch operation.</returns>
 		public static DataverseBatchOperation Update<TTable>(
 			DataverseKey key,
 			TTable payload,
 			JsonSerializerOptions jsonSerializerOptions,
 			int? contentId = null,
-			IReadOnlyDictionary<string, string>? headers = null)
+			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable
 		{
 			return new DataverseBatchOperation(
@@ -90,7 +91,7 @@ namespace Mavrix.Common.Dataverse.Batch
 				BuildEntityUri<TTable>(key),
 				CreateJsonContent(payload, jsonSerializerOptions),
 				contentId,
-				EnsureUpdateHeaders(headers));
+				EnsureUpdateHeaders(GetHeaders(options)));
 		}
 
 		/// <summary>
@@ -101,17 +102,17 @@ namespace Mavrix.Common.Dataverse.Batch
 		/// <param name="payload">DTO payload to serialize as JSON.</param>
 		/// <param name="jsonSerializerOptions">JSON serializer options.</param>
 		/// <param name="contentId">Optional content-id used for later <c>$n</c> references.</param>
-		/// <param name="headers">Optional operation headers.</param>
+		/// <param name="options">Optional Dataverse write request options.</param>
 		/// <returns>A configured batch operation.</returns>
 		public static DataverseBatchOperation Upsert<TTable>(
 			DataverseKey key,
 			TTable payload,
 			JsonSerializerOptions jsonSerializerOptions,
 			int? contentId = null,
-			IReadOnlyDictionary<string, string>? headers = null)
+			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable
 		{
-			return new DataverseBatchOperation(HttpMethod.Put, BuildEntityUri<TTable>(key), CreateJsonContent(payload, jsonSerializerOptions), contentId, headers);
+			return new DataverseBatchOperation(HttpMethod.Put, BuildEntityUri<TTable>(key), CreateJsonContent(payload, jsonSerializerOptions), contentId, GetHeaders(options));
 		}
 
 		/// <summary>
@@ -120,15 +121,15 @@ namespace Mavrix.Common.Dataverse.Batch
 		/// <typeparam name="TTable">Dataverse table type used to resolve set name.</typeparam>
 		/// <param name="key">Dataverse key identifying the target record.</param>
 		/// <param name="contentId">Optional content-id used for later <c>$n</c> references.</param>
-		/// <param name="headers">Optional operation headers.</param>
+		/// <param name="options">Optional Dataverse write request options.</param>
 		/// <returns>A configured batch operation.</returns>
 		public static DataverseBatchOperation Delete<TTable>(
 			DataverseKey key,
 			int? contentId = null,
-			IReadOnlyDictionary<string, string>? headers = null)
+			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable
 		{
-			return new DataverseBatchOperation(HttpMethod.Delete, BuildEntityUri<TTable>(key), null, contentId, headers);
+			return new DataverseBatchOperation(HttpMethod.Delete, BuildEntityUri<TTable>(key), null, contentId, GetHeaders(options));
 		}
 
 		/// <summary>
@@ -176,6 +177,12 @@ namespace Mavrix.Common.Dataverse.Batch
 
 			result[IfMatchHeaderName] = WildcardIfMatchValue;
 			return result;
+		}
+
+		private static Dictionary<string, string> GetHeaders(DataverseWriteOptions? options)
+		{
+			return (options?.GetHeaders() ?? [])
+				.ToDictionary(header => header.Key, header => header.Value, StringComparer.OrdinalIgnoreCase);
 		}
 
 		private static string GetSetName<TTable>() where TTable : DataverseTable

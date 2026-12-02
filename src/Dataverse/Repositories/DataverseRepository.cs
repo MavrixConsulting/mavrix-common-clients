@@ -1,6 +1,7 @@
 ﻿using Mavrix.Common.Dataverse.Clients;
 using Mavrix.Common.Dataverse.CustomAttributes;
 using Mavrix.Common.Dataverse.DTO;
+using Mavrix.Common.Dataverse.Options;
 using Mavrix.Common.Dataverse.QueryBuilder;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -38,99 +39,99 @@ namespace Mavrix.Common.Dataverse.Repositories
 		}
 
 		/// <inheritdoc />
-		public async ValueTask<Guid?> CreateAsync(T record, CancellationToken cancellationToken)
+		public async ValueTask<Guid?> CreateAsync(T record, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			var content = JsonContent.Create(record, options: _jsonSerializerOptions);
-			return await _client.CreateAsync(_setName, content, cancellationToken);
+			return await _client.CreateAsync(_setName, content, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask<T?> GetAsync(Guid key, DataverseQueryBuilder queryBuilder, CancellationToken cancellationToken)
+		public async ValueTask<T?> GetAsync(Guid key, DataverseQueryBuilder? queryBuilder = null, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			return await GetAsync((DataverseKey)key, queryBuilder, cancellationToken);
+			return await GetAsync((DataverseKey)key, queryBuilder, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask<T?> GetAsync(DataverseKey key, DataverseQueryBuilder queryBuilder, CancellationToken cancellationToken)
+		public async ValueTask<T?> GetAsync(DataverseKey key, DataverseQueryBuilder? queryBuilder = null, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			var uri = queryBuilder.Build(_setName, key);
-			return await _client.GetAsync<T>(uri, cancellationToken, queryBuilder.IncludeAnnotations);
+			var uri = (queryBuilder ?? new DataverseQueryBuilder()).Build(_setName, key);
+			return await _client.GetAsync<T>(uri, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async IAsyncEnumerable<T> GetListAsync(DataverseQueryBuilder queryBuilder, [EnumeratorCancellation] CancellationToken cancellationToken)
+		public async IAsyncEnumerable<T> GetListAsync(DataverseQueryBuilder queryBuilder, DataverseReadOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			var uri = queryBuilder.Build(_setName);
-			await foreach (var item in _client.GetListAsync<T>(uri, cancellationToken, queryBuilder.IncludeAnnotations))
+			await foreach (var item in _client.GetListAsync<T>(uri, options, cancellationToken))
 			{
 				yield return item;
 			}
 		}
 
 		/// <inheritdoc />
-		public async ValueTask<DataverseFile?> DownloadFileAsync(Guid key, string columnName, CancellationToken cancellationToken)
+		public async ValueTask<DataverseFile?> DownloadFileAsync(Guid key, string columnName, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			return await DownloadFileAsync((DataverseKey)key, columnName, cancellationToken);
+			return await DownloadFileAsync((DataverseKey)key, columnName, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask<DataverseFile?> DownloadFileAsync(DataverseKey key, string columnName, CancellationToken cancellationToken)
+		public async ValueTask<DataverseFile?> DownloadFileAsync(DataverseKey key, string columnName, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			ArgumentException.ThrowIfNullOrWhiteSpace(columnName);
 
 			var uri = $"{_setName}({key.KeyExpression})/{columnName}/$value";
-			return await _client.DownloadFileAsync(uri, cancellationToken);
+			return await _client.DownloadFileAsync(uri, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask UpdateAsync(Guid key, T record, CancellationToken cancellationToken)
+		public async ValueTask UpdateAsync(Guid key, T record, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			await UpdateAsync((DataverseKey)key, record, cancellationToken);
+			await UpdateAsync((DataverseKey)key, record, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask UpdateAsync(DataverseKey key, T record, CancellationToken cancellationToken)
-		{
-			var content = JsonContent.Create(record, options: _jsonSerializerOptions);
-			var uri = $"{_setName}({key.KeyExpression})";
-			await _client.UpdateAsync(uri, content, cancellationToken);
-		}
-
-		/// <inheritdoc />
-		public async ValueTask UpsertAsync(Guid key, T record, CancellationToken cancellationToken)
-		{
-			await UpsertAsync((DataverseKey)key, record, cancellationToken);
-		}
-
-		/// <inheritdoc />
-		public async ValueTask UpsertAsync(DataverseKey key, T record, CancellationToken cancellationToken)
+		public async ValueTask UpdateAsync(DataverseKey key, T record, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			var content = JsonContent.Create(record, options: _jsonSerializerOptions);
 			var uri = $"{_setName}({key.KeyExpression})";
-			await _client.UpsertAsync(uri, content, cancellationToken);
+			await _client.UpdateAsync(uri, content, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask DeleteAsync(Guid key, CancellationToken cancellationToken)
+		public async ValueTask UpsertAsync(Guid key, T record, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			await DeleteAsync((DataverseKey)key, cancellationToken);
+			await UpsertAsync((DataverseKey)key, record, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask DeleteAsync(DataverseKey key, CancellationToken cancellationToken)
+		public async ValueTask UpsertAsync(DataverseKey key, T record, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			var content = JsonContent.Create(record, options: _jsonSerializerOptions);
+			var uri = $"{_setName}({key.KeyExpression})";
+			await _client.UpsertAsync(uri, content, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async ValueTask DeleteAsync(Guid key, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			await DeleteAsync((DataverseKey)key, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async ValueTask DeleteAsync(DataverseKey key, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			var uri = $"{_setName}({key.KeyExpression})";
-			await _client.DeleteAsync(uri, cancellationToken);
+			await _client.DeleteAsync(uri, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask AssociateLinkEntityAsync(Guid sourceKey, string relationshipName, string targetSetName, Guid targetKey, CancellationToken cancellationToken)
+		public async ValueTask AssociateLinkEntityAsync(Guid sourceKey, string relationshipName, string targetSetName, Guid targetKey, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			var uri = $"{_setName}({sourceKey})/{relationshipName}/$ref";
 			var linkUri = $"{_client.ApiUrl}/{targetSetName}({targetKey})";
 			var linkEntity = new LinkEntity { EntityId = linkUri };
 			var content = JsonContent.Create(linkEntity, options: _jsonSerializerOptions);
-			await _client.CreateAsync(uri, content, cancellationToken);
+			await _client.CreateAsync(uri, content, options, cancellationToken);
 		}
 
 		/// <summary>
@@ -146,17 +147,17 @@ namespace Mavrix.Common.Dataverse.Repositories
 		}
 
 		/// <inheritdoc />
-		public async ValueTask DisassociateLinkEntityAsync(Guid sourceKey, string relationshipName, Guid targetKey, CancellationToken cancellationToken)
+		public async ValueTask DisassociateLinkEntityAsync(Guid sourceKey, string relationshipName, Guid targetKey, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			var uri = $"{_setName}({sourceKey})/{relationshipName}({targetKey})/$ref";
-			await _client.DeleteAsync(uri, cancellationToken);
+			await _client.DeleteAsync(uri, options, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask RemoveReferenceValueAsync(Guid key, string propertyName, CancellationToken cancellationToken)
+		public async ValueTask RemoveReferenceValueAsync(Guid key, string propertyName, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			var uri = $"{_setName}({key})/{propertyName}/$ref";
-			await _client.DeleteAsync(uri, cancellationToken);
+			await _client.DeleteAsync(uri, options, cancellationToken);
 		}
 	}
 }

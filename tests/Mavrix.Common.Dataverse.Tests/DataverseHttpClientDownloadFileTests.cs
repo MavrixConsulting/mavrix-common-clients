@@ -22,7 +22,7 @@ namespace Mavrix.Common.Dataverse.Tests
 			var handler = new StubHandler(response);
 			var client = CreateClient(handler);
 
-			await using var file = await client.DownloadFileAsync("accounts(00000000-0000-0000-0000-000000000001)/sample_filecolumn/$value", CancellationToken.None);
+			await using var file = await client.DownloadFileAsync("accounts(00000000-0000-0000-0000-000000000001)/sample_filecolumn/$value", cancellationToken: CancellationToken.None);
 
 			Assert.NotNull(file);
 			Assert.Equal("template.docx", file.FileName);
@@ -41,7 +41,7 @@ namespace Mavrix.Common.Dataverse.Tests
 			};
 			var client = CreateClient(new StubHandler(response));
 
-			var file = await client.DownloadFileAsync("accounts(00000000-0000-0000-0000-000000000001)/sample_filecolumn/$value", CancellationToken.None);
+			var file = await client.DownloadFileAsync("accounts(00000000-0000-0000-0000-000000000001)/sample_filecolumn/$value", cancellationToken: CancellationToken.None);
 
 			Assert.Null(file);
 		}
