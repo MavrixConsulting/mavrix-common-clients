@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog (https://keepachangelog.com/en/1.1.0/) and this project adheres to Semantic Versioning.
 
+## [Unreleased]
+### Added
+- Keyed Dataverse clients, repositories, and batch services for applications connecting to multiple environments, with named configuration, startup validation, and per-key serializer options.
+- Optional keyed continuation-token pagers with per-key lifetimes and token isolation.
+
 ## [1.0.7] - 2026-02-25
 ### Added
 - Introduced atomic Dataverse batch change set support via `IDataverseBatchService`, `DataverseBatchService`, and fluent `DataverseBatchBuilder`.

@@ -17,13 +17,13 @@ dotnet add package Mavrix.Common.Dataverse
 ```
 
 ## Configuration (`appsettings.json`)
-```
+```json
 {
-  "Dataverse": {
-    "BaseUrl": "https://YOURORG.crm4.dynamics.com"
-  }
+  "Dataverse": { "BaseUrl": "https://YOURORG.crm4.dynamics.com" }
 }
 ```
+
+`Dataverse:BaseUrl` is required and must be an absolute HTTP or HTTPS URL. Missing or invalid values fail host startup validation.
 
 ## Dependency Injection (`Program.cs`)
 ```
@@ -36,8 +36,64 @@ builder.Services.AddDataverseClient(builder.Configuration)
 builder.Logging.AddDataverseDefaultLoggingSettings();
 ```
 
-## Define Table DTOs
+### Multiple Dataverse environments (keyed services)
+
+Register each environment with a string key. The default configuration section is `{serviceKey}:Dataverse`:
+
+```json
+{
+  "Primary": { "Dataverse": { "BaseUrl": "https://primary.crm4.dynamics.com" } },
+  "Secondary": { "Dataverse": { "BaseUrl": "https://secondary.crm4.dynamics.com" } }
+}
 ```
+
+```csharp
+builder.Services
+    .AddKeyedDataverseClient("Primary")
+    .AddKeyedDataverseRepository<Account>("Primary")
+    .AddKeyedDataverseClient("Secondary")
+    .AddKeyedDataverseRepository<Account>("Secondary");
+
+// Optional: register a pager for each table/key that needs protected continuation tokens.
+builder.Services.AddKeyedDataverseContinuationTokens<Account>("Primary");
+builder.Services.AddKeyedDataverseContinuationTokens<Account>("Secondary");
+```
+
+Use constructor injection to select the environment (requires `Microsoft.Extensions.DependencyInjection`):
+
+```csharp
+public class AccountSyncService(
+    [FromKeyedServices("Primary")] IDataverseRepository<Account> source,
+    [FromKeyedServices("Secondary")] IDataverseRepository<Account> destination,
+    [FromKeyedServices("Secondary")] IDataverseBatchService batchService)
+{
+    public async Task CopyAsync(Guid id, CancellationToken ct)
+    {
+        var account = await source.GetAsync(id, cancellationToken: ct);
+        if (account is not null)
+        {
+            await destination.UpsertAsync(id, account, cancellationToken: ct);
+        }
+    }
+
+    public async Task CreateAsync(Account account, CancellationToken ct)
+    {
+        await batchService.CreateChangeSet().Create(account).ExecuteAsync(ct);
+    }
+}
+```
+
+- Each client registration also registers a keyed singleton batch service. Repositories and pagers are singleton services and always resolve dependencies with the same key; they never fall back to the unkeyed client.
+- Existing unkeyed registrations can coexist with keyed registrations and remain unchanged. Keyed registration alone does not provide an unkeyed client, repository, batch service, or serializer.
+- `IConfiguration` must be registered in DI, as it is by the standard application builders. Override the section with `AddKeyedDataverseClient("Primary", configurationSectionPath: "Connections:Primary")`. Missing or invalid base URLs fail host startup validation.
+- `configureSerializer` customizes serializer options independently for each key. Shared `IDataverseJsonSerializerOptionsConfigurator` registrations still apply after that callback.
+- By default, environments share the token provider, which caches tokens per scope. Register a keyed `IAzureTokenProvider` to use different credentials for a particular key. With `useManagedIdentity: false`, supply either a keyed or shared token provider yourself.
+- Named HTTP clients use `Dataverse:{serviceKey}`. Customize them with, for example, `builder.Services.AddHttpClient("Dataverse:Primary").ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(60))`. The existing default logging filters target the unkeyed client; add filters for the named clients separately if needed.
+- Client keys must be non-empty and unique; registering a client key twice throws. Re-registering the same repository or pager is safe.
+- Keyed continuation-token options are shared by all tables using that key. Set their lifetime with `AddKeyedDataverseContinuationTokens<Account>("Primary", options => options.Lifetime = TimeSpan.FromMinutes(10))`. Tokens cannot be reused under another key, even if both keys target the same environment. Configure a shared Data Protection key ring and application name when running multiple application instances.
+
+## Define Table DTOs
+```csharp
 [DataverseSetName("accounts")]
 public class Account : DataverseTable
 {
@@ -50,7 +106,7 @@ public class Account : DataverseTable
 Use `Lookup<T>` for Dataverse single-valued navigation properties that need `@odata.bind` payloads.
 
 Define lookup columns on your DTO:
-```
+```csharp
 [DataverseSetName("contacts")]
 public class Contact : DataverseTable
 {
@@ -69,7 +125,7 @@ public class Contact : DataverseTable
 ```
 
 Assign lookup values:
-```
+```csharp
 // By GUID (implicit conversion from Guid)
 contact.AccountId = accountId;
 
@@ -92,7 +148,7 @@ Notes:
 Use `DataverseKey` when you need to address records by GUID, alternate keys, composite alternate keys, or a raw key expression.
 
 Create keys:
-```
+```csharp
 var byGuid = new DataverseKey(accountId);
 
 // Single alternate key: accountnumber='ACME-001'
@@ -106,7 +162,7 @@ var byRaw = new DataverseKey("accountnumber='ACME-001'");
 ```
 
 Use keys with repository overloads:
-```
+```csharp
 var qb = new DataverseQueryBuilder().Select("accountid", "name");
 
 var account = await _accounts.GetAsync(byAltKey, qb, ct);
@@ -116,7 +172,7 @@ await _accounts.DeleteAsync(byAltKey, ct);
 ```
 
 Use keys with lookup values:
-```
+```csharp
 var parentKey = new DataverseKey("accountnumber", "ACME-001");
 contact.AccountId = parentKey; // implicit DataverseKey -> Lookup<Account>
 ```
@@ -127,7 +183,7 @@ When to use `Guid` vs `DataverseKey`:
 - `DataverseKey` also keeps key construction consistent between repository methods and `Lookup<T>` assignments.
 
 ## Basic CRUD
-```
+```csharp
 public class AccountService
 {
     private readonly IDataverseRepository<Account> _accounts;
@@ -148,7 +204,7 @@ public class AccountService
 
 ## Query Builder Examples
 Select + filter + top:
-```
+```csharp
 var qb = new DataverseQueryBuilder()
     .Select("accountid","name")
     .Filter(new FilterBuilder("statecode eq 0").And("name eq 'Test'"))
@@ -156,7 +212,7 @@ var qb = new DataverseQueryBuilder()
 await foreach (var acc in _accounts.GetListAsync(qb, cancellationToken: ct)) { }
 ```
 Expand + nested select + read request options:
-```
+```csharp
 var qb = new DataverseQueryBuilder()
     .Select("accountid","name")
     .AddExpand(new ExpandBuilder("primarycontactid").WithSelect("fullname","emailaddress1"));
@@ -167,7 +223,7 @@ var account = await _accounts.GetAsync(
     cancellationToken: ct);
 ```
 Order + count:
-```
+```csharp
 var qb = new DataverseQueryBuilder()
     .Select("accountid")
     .OrderBy("name asc")
@@ -176,7 +232,7 @@ var qb = new DataverseQueryBuilder()
 
 ## Paging One Page at a Time
 `GetListAsync` follows every `@odata.nextLink` until all records are read. When a caller must control paging itself (for example an API that returns one page per request), use `GetPageAsync` and `GetNextPageAsync`:
-```
+```csharp
 var readOptions = new DataverseReadOptions { MaxPageSize = 500 };
 
 var page = await _accounts.GetPageAsync(qb, readOptions, ct);
@@ -191,7 +247,7 @@ Pass the same read options for every page. `GetNextPageAsync` only follows links
 
 ### Protected continuation tokens for external consumers
 `IDataversePager<T>` picks the first or next page and turns the next link into an encrypted, tamper-proof, time-limited token that is safe to return from an API:
-```
+```csharp
 builder.Services.AddDataverseRepository<Account>();
 builder.Services.AddDataverseContinuationTokens(o => o.Lifetime = TimeSpan.FromMinutes(5));
 
@@ -216,7 +272,7 @@ public class AccountService(IDataversePager<Account> pager)
 - A valid token is not authorization: still authorize every request.
 
 ## Associations / References
-```
+```csharp
 await _accounts.AssociateLinkEntityAsync(
     accountId,
     relationshipName: "contact_customer_accounts", // Relationship logical name
@@ -234,7 +290,7 @@ The disassociation example sends `DELETE accounts({accountId})/contact_customer_
 
 ## File Columns
 File column contents are not returned with the record; selecting the column only yields the file id. Use `DownloadFileAsync` to download the contents together with the file name, MIME type and size (`GET accounts({id})/sample_filecolumn/$value`):
-```
+```csharp
 await using var file = await _accounts.DownloadFileAsync(accountId, "sample_filecolumn", ct);
 if (file is not null)
 {
@@ -246,7 +302,7 @@ if (file is not null)
 Returns `null` when the record or file does not exist. The content is streamed from the response, so dispose the result.
 
 ## Update vs Upsert
-```
+```csharp
 await _accounts.UpdateAsync(id, partialEntity, ct); // PATCH (If-Match: *)
 await _accounts.UpsertAsync(id, fullEntity, ct);    // PUT
 ```
@@ -254,7 +310,7 @@ await _accounts.UpsertAsync(id, fullEntity, ct);    // PUT
 ## Atomic Change Sets (Batch)
 Use `IDataverseBatchService` when you need operations across multiple tables to succeed or fail as one transaction.
 
-```
+```csharp
 public class ContactWriteService
 {
     private readonly IDataverseBatchService _batchService;
@@ -296,7 +352,7 @@ Notes:
 ### Change set default write options
 Pass `DataverseWriteOptions` to apply options to every operation in the change set, for example to bypass synchronous custom logic during migrations. Options passed to an individual operation override matching defaults.
 
-```
+```csharp
 var bypassOptions = new DataverseWriteOptions
 {
     BypassBusinessLogic = DataverseBypassLogic.CustomSync
@@ -310,7 +366,7 @@ var result = await _batchService
 ```
 
 The caller needs the `prvBypassCustomBusinessLogic` privilege. When mocking `IDataverseBatchService`, forward the argument so the recorded change set receives the same defaults:
-```
+```csharp
 batchService.CreateChangeSet(Arg.Any<DataverseWriteOptions?>())
     .Returns(ci => realBatchService.CreateChangeSet(ci.Arg<DataverseWriteOptions?>()));
 ```
@@ -320,7 +376,7 @@ batchService.CreateChangeSet(Arg.Any<DataverseWriteOptions?>())
   - `IReadOnlyList<DataverseBatchOperation> Operations`
 
 Unit test example:
-```
+```csharp
 [Fact]
 public async Task Handler_Builds_Expected_Batch_Operations_With_Mocked_BatchService()
 {
@@ -360,7 +416,7 @@ public async Task Handler_Builds_Expected_Batch_Operations_With_Mocked_BatchServ
 ```
 
 If you build operations directly (without the fluent builder), pass the shared `JsonSerializerOptions` explicitly:
-```
+```csharp
 var jsonOptions = serviceProvider.GetRequiredService<JsonSerializerOptions>();
 
 var updateOperation = DataverseBatchOperation.Update(
@@ -376,7 +432,7 @@ var createOperation = DataverseBatchOperation.Create(
 ```
 
 ## RemoteExecutionContext Deserialization
-```
+```csharp
 var context = JsonSerializer.Deserialize<DataverseExecutionContext>(jsonBody, new JsonSerializerOptions
 {
     PropertyNameCaseInsensitive = true
@@ -395,7 +451,7 @@ Uses `DefaultAzureCredential` (Managed Identity, Service Principal, etc.). Ensur
 2. Proper security role assigned.
 
 To supply your own token provider instead of registering `ManagedIdentityTokenProvider`, call `AddDataverseClient` with `useManagedIdentity: false`:
-```
+```csharp
 builder.Services.AddDataverseClient(builder.Configuration, useManagedIdentity: false);
 ```
 
@@ -405,7 +461,7 @@ builder.Services.AddDataverseClient(builder.Configuration, useManagedIdentity: f
 
 ## Request Options
 Read and write methods accept typed Dataverse options and an escape hatch for additional headers. For example, read options can request annotations and page size; write options can bypass custom business logic:
-```
+```csharp
 var readOptions = new DataverseReadOptions { IncludeAnnotations = "*", MaxPageSize = 5000 };
 var writeOptions = new DataverseWriteOptions { BypassBusinessLogic = DataverseBypassLogic.CustomSync };
 await _accounts.UpdateAsync(id, account, writeOptions, cancellationToken: ct);
@@ -426,7 +482,7 @@ Default behavior:
 You can customize the shared `JsonSerializerOptions` in two (combinable) ways:
 
 1. Inline configuration lambda (per application – passed to `AddDataverseClient`):
-```
+```csharp
 builder.Services.AddDataverseClient(builder.Configuration, opts =>
 {
     opts.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -451,7 +507,7 @@ builder.Services.AddDataverseClient(builder.Configuration); // builds options af
 ```
 
 3. Combine both (lambda runs first, then each configurator in registration order):
-```
+```csharp
 builder.Services
     .AddDataverseJsonSerializerConfigurator(new MyDataverseSerializerConfigurator())
     .AddDataverseJsonSerializerConfigurator(new AnotherConfigurator())
@@ -465,7 +521,7 @@ builder.Services
 If you never call `AddDataverseJsonSerializerConfigurator` you still get sensible defaults (and optional lambda changes). If you only want configurators, omit the lambda. For more granular control over ordering, place logic in configurators instead of the lambda.
 
 ## Versioning
-Current: `1.0.7`. Breaking changes => major increment.
+Current: `2.0.0`. Breaking changes => major increment.
 
 ## License
 MIT (see `LICENSE`).
