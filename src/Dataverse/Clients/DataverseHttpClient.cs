@@ -1,4 +1,5 @@
 ﻿using Mavrix.Common.Dataverse.AuthenticationTokenProvider;
+using Mavrix.Common.Dataverse.DTO;
 using Mavrix.Common.Dataverse.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -41,6 +42,13 @@ namespace Mavrix.Common.Dataverse.Clients
 		/// <param name="includeAnnotations">Whether to request OData annotations.</param>
 		/// <returns>An async sequence of deserialized items.</returns>
 		IAsyncEnumerable<T> GetListAsync<T>(string uri, CancellationToken cancellationToken, bool includeAnnotations = false);
+		/// <summary>
+		/// Downloads binary file content as a stream together with the file metadata returned in the response headers.
+		/// </summary>
+		/// <param name="uri">Relative resource path, e.g. <c>accounts(id)/filecolumn/$value</c>.</param>
+		/// <param name="cancellationToken">Token to cancel the operation.</param>
+		/// <returns>The downloaded file, or <see langword="null"/> when the record or file does not exist.</returns>
+		ValueTask<DataverseFile?> DownloadFileAsync(string uri, CancellationToken cancellationToken);
 		/// <summary>
 		/// Updates an existing record.
 		/// </summary>
@@ -164,6 +172,46 @@ namespace Mavrix.Common.Dataverse.Clients
 		}
 
 		/// <inheritdoc />
+		public async ValueTask<DataverseFile?> DownloadFileAsync(string uri, CancellationToken cancellationToken)
+		{
+			var requestUri = new Uri($"{ApiUrl}/{uri}");
+
+			HttpResponseMessage response;
+			try
+			{
+				response = await SendAsync(HttpMethod.Get, requestUri, null, [], HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+			}
+			catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+			{
+				return null;
+			}
+
+			if (response.StatusCode == HttpStatusCode.NoContent)
+			{
+				response.Dispose();
+				return null;
+			}
+
+			var fileName = GetHeaderValue(response, "x-ms-file-name");
+			var mimeType = GetHeaderValue(response, "mimetype") ?? response.Content.Headers.ContentType?.MediaType;
+			long? fileSize = long.TryParse(GetHeaderValue(response, "x-ms-file-size"), out var size) ? size : response.Content.Headers.ContentLength;
+
+			var content = await response.Content.ReadAsStreamAsync(cancellationToken);
+
+			return new DataverseFile(content, fileName, mimeType, fileSize);
+		}
+
+		private static string? GetHeaderValue(HttpResponseMessage response, string name)
+		{
+			if (response.Headers.TryGetValues(name, out var values) || response.Content.Headers.TryGetValues(name, out values))
+			{
+				return values.FirstOrDefault();
+			}
+
+			return null;
+		}
+
+		/// <inheritdoc />
 		public async ValueTask UpdateAsync(string uri, HttpContent content, CancellationToken cancellationToken)
 		{
 			var requestUri = new Uri($"{ApiUrl}/{uri}");
@@ -237,7 +285,12 @@ namespace Mavrix.Common.Dataverse.Clients
 		/// <returns>The HTTP response message.</returns>
 		/// <exception cref="DataverseException">Thrown when Dataverse returns an error payload.</exception>
 		/// <exception cref="DataverseHttpClientException">Thrown when an error occurs without a Dataverse payload.</exception>
-		public async ValueTask<HttpResponseMessage> SendAsync(HttpMethod method, Uri requestUri, HttpContent? content, KeyValuePair<string, string>[] headers, CancellationToken cancellationToken)
+		public ValueTask<HttpResponseMessage> SendAsync(HttpMethod method, Uri requestUri, HttpContent? content, KeyValuePair<string, string>[] headers, CancellationToken cancellationToken)
+		{
+			return SendAsync(method, requestUri, content, headers, HttpCompletionOption.ResponseContentRead, cancellationToken);
+		}
+
+		private async ValueTask<HttpResponseMessage> SendAsync(HttpMethod method, Uri requestUri, HttpContent? content, KeyValuePair<string, string>[] headers, HttpCompletionOption completionOption, CancellationToken cancellationToken)
 		{
 			var request = new HttpRequestMessage()
 			{
@@ -253,7 +306,7 @@ namespace Mavrix.Common.Dataverse.Clients
 
 			await SetAuthorizationHeader(request, cancellationToken);
 
-			var response = await _httpClient.SendAsync(request, cancellationToken);
+			var response = await _httpClient.SendAsync(request, completionOption, cancellationToken);
 
 			if (response.IsSuccessStatusCode)
 			{

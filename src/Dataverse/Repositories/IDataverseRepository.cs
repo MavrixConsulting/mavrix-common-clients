@@ -68,6 +68,22 @@ namespace Mavrix.Common.Dataverse.Repositories
 		/// <returns>An async enumerable yielding each retrieved record.</returns>
 		IAsyncEnumerable<T> GetListAsync(DataverseQueryBuilder queryBuilder, CancellationToken cancellationToken);
 		/// <summary>
+		/// Downloads the contents and metadata of a file column on the specified record.
+		/// </summary>
+		/// <param name="key">Primary key of the record containing the file.</param>
+		/// <param name="columnName">Logical name of the file column.</param>
+		/// <param name="cancellationToken">Cancellation token for the request.</param>
+		/// <returns>The downloaded file, or <c>null</c> when the record or file does not exist. Dispose the result to release the underlying connection.</returns>
+		ValueTask<DataverseFile?> DownloadFileAsync(Guid key, string columnName, CancellationToken cancellationToken);
+		/// <summary>
+		/// Downloads the contents and metadata of a file column on the specified record.
+		/// </summary>
+		/// <param name="key">Dataverse key expression identifying the record containing the file.</param>
+		/// <param name="columnName">Logical name of the file column.</param>
+		/// <param name="cancellationToken">Cancellation token for the request.</param>
+		/// <returns>The downloaded file, or <c>null</c> when the record or file does not exist. Dispose the result to release the underlying connection.</returns>
+		ValueTask<DataverseFile?> DownloadFileAsync(DataverseKey key, string columnName, CancellationToken cancellationToken);
+		/// <summary>
 		/// Updates an existing record identified by the supplied key.
 		/// </summary>
 		/// <param name="key">Primary key of the record to update.</param>

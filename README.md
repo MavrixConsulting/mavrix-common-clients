@@ -185,6 +185,19 @@ await _accounts.RemoveReferenceValueAsync(accountId, "primarycontactid", ct);
 
 The disassociation example sends `DELETE accounts({accountId})/contact_customer_accounts({contactId})/$ref`.
 
+## File Columns
+File column contents are not returned with the record; selecting the column only yields the file id. Use `DownloadFileAsync` to download the contents together with the file name, MIME type and size (`GET accounts({id})/sample_filecolumn/$value`):
+```
+await using var file = await _accounts.DownloadFileAsync(accountId, "sample_filecolumn", ct);
+if (file is not null)
+{
+    // file.FileName, file.MimeType, file.FileSize
+    await file.Content.CopyToAsync(destination, ct);   // stream it
+    // or: byte[] bytes = await file.ReadAllBytesAsync(ct);
+}
+```
+Returns `null` when the record or file does not exist. The content is streamed from the response, so dispose the result.
+
 ## Update vs Upsert
 ```
 await _accounts.UpdateAsync(id, partialEntity, ct); // PATCH (If-Match: *)

@@ -68,6 +68,21 @@ namespace Mavrix.Common.Dataverse.Repositories
 		}
 
 		/// <inheritdoc />
+		public async ValueTask<DataverseFile?> DownloadFileAsync(Guid key, string columnName, CancellationToken cancellationToken)
+		{
+			return await DownloadFileAsync((DataverseKey)key, columnName, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async ValueTask<DataverseFile?> DownloadFileAsync(DataverseKey key, string columnName, CancellationToken cancellationToken)
+		{
+			ArgumentException.ThrowIfNullOrWhiteSpace(columnName);
+
+			var uri = $"{_setName}({key.KeyExpression})/{columnName}/$value";
+			return await _client.DownloadFileAsync(uri, cancellationToken);
+		}
+
+		/// <inheritdoc />
 		public async ValueTask UpdateAsync(Guid key, T record, CancellationToken cancellationToken)
 		{
 			await UpdateAsync((DataverseKey)key, record, cancellationToken);

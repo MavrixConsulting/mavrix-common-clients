@@ -21,5 +21,17 @@ namespace Mavrix.Common.Dataverse.Tests
 
 			await client.Received(1).DeleteAsync($"accounts({accountId})/contact_customer_accounts({contactId})/$ref", CancellationToken.None);
 		}
+
+		[Fact]
+		public async Task DownloadFileAsync_Requests_File_Column_Value_Uri()
+		{
+			var client = Substitute.For<IDataverseHttpClient>();
+			var repository = new DataverseRepository<Account>(client, JsonSerializerOptions.Default);
+			var accountId = Guid.NewGuid();
+
+			await repository.DownloadFileAsync(accountId, "sample_filecolumn", CancellationToken.None);
+
+			await client.Received(1).DownloadFileAsync($"accounts({accountId})/sample_filecolumn/$value", CancellationToken.None);
+		}
 	}
 }
