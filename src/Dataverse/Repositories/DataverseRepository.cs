@@ -4,7 +4,6 @@ using Mavrix.Common.Dataverse.DTO;
 using Mavrix.Common.Dataverse.Options;
 using Mavrix.Common.Dataverse.QueryBuilder;
 using System.Net.Http.Json;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -29,13 +28,7 @@ namespace Mavrix.Common.Dataverse.Repositories
 		{
 			_client = client;
 			_jsonSerializerOptions = jsonSerializerOptions;
-
-			var setNameAttribute = typeof(T).GetCustomAttribute<DataverseSetNameAttribute>();
-			if (setNameAttribute is null || string.IsNullOrEmpty(setNameAttribute.SetName))
-			{
-				throw new InvalidOperationException($"Type {typeof(T).Name} must be decorated with DataverseSetNameAttribute");
-			}
-			_setName = setNameAttribute.SetName;
+			_setName = DataverseSetName.Get<T>();
 		}
 
 		/// <inheritdoc />
@@ -66,6 +59,40 @@ namespace Mavrix.Common.Dataverse.Repositories
 			{
 				yield return item;
 			}
+		}
+
+		/// <inheritdoc />
+		public async ValueTask<DataversePage<T>> GetPageAsync(DataverseQueryBuilder queryBuilder, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			var uri = queryBuilder.Build(_setName);
+			return await _client.GetPageAsync<T>(uri, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async ValueTask<DataversePage<T>> GetNextPageAsync(string nextLink, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			if (!IsNextLinkFor(nextLink))
+			{
+				throw new ArgumentException($"The next link does not point to {_setName} in this Dataverse environment.", nameof(nextLink));
+			}
+
+			return await _client.GetNextPageAsync<T>(nextLink, options, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public bool IsNextLinkFor(string nextLink)
+		{
+			if (string.IsNullOrWhiteSpace(nextLink) || !Uri.TryCreate(nextLink, UriKind.Absolute, out var candidate))
+			{
+				return false;
+			}
+
+			var setUri = new Uri($"{_client.ApiUrl}/{_setName}");
+
+			return string.IsNullOrEmpty(candidate.UserInfo)
+				&& string.IsNullOrEmpty(candidate.Fragment)
+				&& Uri.Compare(candidate, setUri, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0
+				&& string.Equals(candidate.AbsolutePath, setUri.AbsolutePath, StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <inheritdoc />

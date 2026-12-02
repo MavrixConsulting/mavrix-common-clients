@@ -77,6 +77,29 @@ namespace Mavrix.Common.Dataverse.Repositories
 		/// <returns>An async enumerable yielding each retrieved record.</returns>
 		IAsyncEnumerable<T> GetListAsync(DataverseQueryBuilder queryBuilder, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
 		/// <summary>
+		/// Retrieves the first page of records that satisfy the provided query definition, without following <c>@odata.nextLink</c>.
+		/// </summary>
+		/// <param name="queryBuilder">Builder describing filters, selects, and ordering.</param>
+		/// <param name="options">Optional Dataverse read request options. Use <see cref="DataverseReadOptions.MaxPageSize"/> to control the page size.</param>
+		/// <param name="cancellationToken">Cancellation token for the request.</param>
+		/// <returns>The records on the page and the link to the next page, if any.</returns>
+		ValueTask<DataversePage<T>> GetPageAsync(DataverseQueryBuilder queryBuilder, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
+		/// <summary>
+		/// Retrieves the page a <see cref="DataversePage{T}.NextLink"/> from a previous page points to, without following further links.
+		/// </summary>
+		/// <param name="nextLink">Absolute next link returned by a previous page of this repository.</param>
+		/// <param name="options">Optional Dataverse read request options. Pass the same options as for the first page so page size and annotations stay consistent.</param>
+		/// <param name="cancellationToken">Cancellation token for the request.</param>
+		/// <returns>The records on the page and the link to the next page, if any.</returns>
+		/// <exception cref="ArgumentException">The link does not point to the entity set of <typeparamref name="T"/> in this Dataverse environment.</exception>
+		ValueTask<DataversePage<T>> GetNextPageAsync(string nextLink, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
+		/// <summary>
+		/// Determines whether <paramref name="nextLink"/> is a query on the entity set of <typeparamref name="T"/> in this Dataverse environment.
+		/// </summary>
+		/// <param name="nextLink">Absolute next link to validate.</param>
+		/// <returns><see langword="true"/> when <see cref="GetNextPageAsync"/> accepts the link; otherwise <see langword="false"/>.</returns>
+		bool IsNextLinkFor(string nextLink);
+		/// <summary>
 		/// Downloads the contents and metadata of a file column on the specified record.
 		/// </summary>
 		/// <param name="key">Primary key of the record containing the file.</param>

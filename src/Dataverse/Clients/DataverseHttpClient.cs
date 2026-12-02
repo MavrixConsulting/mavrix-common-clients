@@ -44,6 +44,25 @@ namespace Mavrix.Common.Dataverse.Clients
 		/// <returns>An async sequence of deserialized items.</returns>
 		IAsyncEnumerable<T> GetListAsync<T>(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
 		/// <summary>
+		/// Retrieves a single page of resources without following <c>@odata.nextLink</c>.
+		/// </summary>
+		/// <typeparam name="T">Type to deserialize each item into.</typeparam>
+		/// <param name="uri">Relative resource path.</param>
+		/// <param name="options">Optional Dataverse read request options. Use <see cref="DataverseReadOptions.MaxPageSize"/> to control the page size.</param>
+		/// <param name="cancellationToken">Token to cancel the operation.</param>
+		/// <returns>The records on the page and the link to the next page, if any.</returns>
+		ValueTask<DataversePage<T>> GetPageAsync<T>(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
+		/// <summary>
+		/// Retrieves the page an <c>@odata.nextLink</c> from a previous page points to, without following further links.
+		/// </summary>
+		/// <typeparam name="T">Type to deserialize each item into.</typeparam>
+		/// <param name="nextLink">Absolute next link returned by <see cref="GetPageAsync{T}"/> or a previous call to this method.</param>
+		/// <param name="options">Optional Dataverse read request options. Pass the same options as for the first page so page size and annotations stay consistent.</param>
+		/// <param name="cancellationToken">Token to cancel the operation.</param>
+		/// <returns>The records on the page and the link to the next page, if any.</returns>
+		/// <exception cref="ArgumentException">The link does not point to this client's Dataverse Web API.</exception>
+		ValueTask<DataversePage<T>> GetNextPageAsync<T>(string nextLink, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
+		/// <summary>
 		/// Downloads binary file content as a stream together with the file metadata returned in the response headers.
 		/// </summary>
 		/// <param name="uri">Relative resource path, e.g. <c>accounts(id)/filecolumn/$value</c>.</param>
@@ -170,19 +189,65 @@ namespace Mavrix.Common.Dataverse.Clients
 
 			while (requestUri is not null)
 			{
-				var response = await SendAsync(HttpMethod.Get, requestUri, null, headers, cancellationToken);
-				var result = await response.Content.ReadFromJsonAsync<ODataResponse<T>>(cancellationToken);
-				if (result is null)
-				{
-					yield break;
-				}
-				foreach (var item in result.Values)
+				var page = await GetPageAsync<T>(requestUri, headers, cancellationToken);
+				foreach (var item in page.Items)
 				{
 					yield return item;
 				}
 
-				requestUri = string.IsNullOrEmpty(result.NextLink) ? null : new Uri(result.NextLink);
+				requestUri = page.HasMore ? new Uri(page.NextLink!) : null;
 			}
+		}
+
+		/// <inheritdoc />
+		public ValueTask<DataversePage<T>> GetPageAsync<T>(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			var requestUri = new Uri($"{ApiUrl}/{uri}");
+
+			return GetPageAsync<T>(requestUri, options?.GetHeaders() ?? [], cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public ValueTask<DataversePage<T>> GetNextPageAsync<T>(string nextLink, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			ArgumentException.ThrowIfNullOrWhiteSpace(nextLink);
+
+			if (!TryCreateApiUri(nextLink, out var requestUri))
+			{
+				throw new ArgumentException("The next link does not point to this Dataverse Web API.", nameof(nextLink));
+			}
+
+			return GetPageAsync<T>(requestUri, options?.GetHeaders() ?? [], cancellationToken);
+		}
+
+		private async ValueTask<DataversePage<T>> GetPageAsync<T>(Uri requestUri, KeyValuePair<string, string>[] headers, CancellationToken cancellationToken)
+		{
+			var response = await SendAsync(HttpMethod.Get, requestUri, null, headers, cancellationToken);
+			var result = await response.Content.ReadFromJsonAsync<ODataResponse<T>>(cancellationToken);
+
+			return result is null
+				? new DataversePage<T>([], null)
+				: new DataversePage<T>(result.Values, string.IsNullOrEmpty(result.NextLink) ? null : result.NextLink);
+		}
+
+		// Only links on the configured Dataverse origin and Web API path are followed, so a link cannot send the bearer token elsewhere.
+		private bool TryCreateApiUri(string link, out Uri uri)
+		{
+			var apiUri = new Uri($"{ApiUrl}/");
+
+			if (Uri.TryCreate(link, UriKind.Absolute, out var candidate)
+				&& string.IsNullOrEmpty(candidate.UserInfo)
+				&& string.IsNullOrEmpty(candidate.Fragment)
+				&& Uri.Compare(candidate, apiUri, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0
+				&& candidate.AbsolutePath.StartsWith(apiUri.AbsolutePath, StringComparison.OrdinalIgnoreCase)
+				&& candidate.AbsolutePath.Length > apiUri.AbsolutePath.Length)
+			{
+				uri = candidate;
+				return true;
+			}
+
+			uri = null!;
+			return false;
 		}
 
 		/// <inheritdoc />

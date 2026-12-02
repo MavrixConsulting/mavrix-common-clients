@@ -174,6 +174,47 @@ var qb = new DataverseQueryBuilder()
     .Count();
 ```
 
+## Paging One Page at a Time
+`GetListAsync` follows every `@odata.nextLink` until all records are read. When a caller must control paging itself (for example an API that returns one page per request), use `GetPageAsync` and `GetNextPageAsync`:
+```
+var readOptions = new DataverseReadOptions { MaxPageSize = 500 };
+
+var page = await _accounts.GetPageAsync(qb, readOptions, ct);
+while (page.HasMore)
+{
+    page = await _accounts.GetNextPageAsync(page.NextLink!, readOptions, ct);
+}
+```
+Pass the same read options for every page. `GetNextPageAsync` only follows links to the repository's entity set in the configured Dataverse environment and throws `ArgumentException` otherwise; use `IsNextLinkFor` to validate a link without throwing.
+
+`NextLink` is the raw Dataverse link and contains the entity set, query and paging cookie. Do not return it unprotected to external consumers; use the protected pager below instead.
+
+### Protected continuation tokens for external consumers
+`IDataversePager<T>` picks the first or next page and turns the next link into an encrypted, tamper-proof, time-limited token that is safe to return from an API:
+```
+builder.Services.AddDataverseRepository<Account>();
+builder.Services.AddDataverseContinuationTokens(o => o.Lifetime = TimeSpan.FromMinutes(5));
+
+public class AccountService(IDataversePager<Account> pager)
+{
+    public async Task<AccountPage?> GetPageAsync(string? continuationToken, CancellationToken ct)
+    {
+        var query = new DataverseQueryBuilder().Select("accountid", "name").Filter("statecode eq 0");
+        var page = await pager.GetPageAsync(query, continuationToken, new DataverseReadOptions { MaxPageSize = 1000 }, ct);
+        if (page is null)
+        {
+            return null; // invalid, changed, expired or foreign token -> 400 Bad Request
+        }
+
+        return new AccountPage([.. page.Items.Select(Map)], page.ContinuationToken);
+    }
+}
+```
+- Tokens are protected with the entity set name as Data Protection purpose and the exact first-page query as sub-purpose, so a token from one table, endpoint or filter cannot be replayed against another. Build the same query for every page (avoid values such as the current time in the filter).
+- The token lifetime is checked on every request; tokens can still be reused until they expire.
+- Tokens are protected with ASP.NET Core Data Protection's time-limited protector; `AddDataverseContinuationTokens` calls `services.AddDataProtection()` for you. When running on multiple instances, configure a shared key ring and application name in the host (for example `services.AddDataProtection().SetApplicationName(...).PersistKeysTo...`).
+- A valid token is not authorization: still authorize every request.
+
 ## Associations / References
 ```
 await _accounts.AssociateLinkEntityAsync(

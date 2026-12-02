@@ -3,13 +3,16 @@ using Mavrix.Common.Dataverse.Batch;
 using Mavrix.Common.Dataverse.Clients;
 using Mavrix.Common.Dataverse.DTO;
 using Mavrix.Common.Dataverse.Options;
+using Mavrix.Common.Dataverse.Paging;
 using Mavrix.Common.Dataverse.Repositories;
 using Mavrix.Common.Dataverse.Serialization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Polly;
 using System.Text.Json;
 
@@ -105,6 +108,33 @@ namespace Mavrix.Common.Dataverse
 				var options = sp.GetRequiredService<JsonSerializerOptions>();
 				return new DataverseRepository<T>(client, options);
 			}, ServiceLifetime.Singleton));
+			return services;
+		}
+
+		/// <summary>
+		/// Registers <see cref="IDataverseContinuationTokenProtector"/> and <see cref="IDataversePager{T}"/> for every table with a registered repository.
+		/// </summary>
+		/// <remarks>
+		/// Calls <c>services.AddDataProtection()</c>, which is safe to combine with the host's own Data Protection setup.
+		/// When the application runs on more than one instance, configure a shared key ring and application name in the host so
+		/// every instance accepts the same tokens.
+		/// </remarks>
+		/// <param name="services">The service collection to add registrations to.</param>
+		/// <param name="configure">Optional callback to configure token options such as lifetime.</param>
+		/// <returns>The service collection for chaining.</returns>
+		public static IServiceCollection AddDataverseContinuationTokens(this IServiceCollection services, Action<DataverseContinuationTokenOptions>? configure = null)
+		{
+			var optionsBuilder = services.AddOptions<DataverseContinuationTokenOptions>();
+			if (configure is not null)
+			{
+				optionsBuilder.Configure(configure);
+			}
+			optionsBuilder.Validate(options => options.Lifetime > TimeSpan.Zero, "Continuation token lifetime must be positive.");
+
+			services.AddDataProtection();
+			services.TryAddSingleton<IDataverseContinuationTokenProtector, DataverseContinuationTokenProtector>();
+			services.TryAdd(ServiceDescriptor.Singleton(typeof(IDataversePager<>), typeof(DataversePager<>)));
+
 			return services;
 		}
 
