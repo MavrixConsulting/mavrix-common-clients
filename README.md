@@ -1,6 +1,6 @@
 # Mavrix.Common.Dataverse
 
-A lightweight helper library for interacting with Microsoft Dataverse using .NET (net8.0 / net9.0 / net10.0).
+A lightweight helper library for interacting with Microsoft Dataverse. Version 2.0.0 targets .NET 10 (`net10.0`).
 Provides:
 - `IDataverseHttpClient` (Managed Identity auth & retry handling)
 - Generic repository `IDataverseRepository<T>` for CRUD, upsert, delete, associations
@@ -388,7 +388,7 @@ For typed assertions without configuring fluent substitutes or HTTP clients, ins
 dotnet add package Mavrix.Common.Dataverse.Testing --version 2.0.0
 ```
 
-It targets the same frameworks as the main package and adds no test-framework, NSubstitute or Service Bus dependencies.
+It also targets .NET 10 and adds no test-framework, NSubstitute or Service Bus dependencies.
 
 The following service still receives `IDataverseBatchService` through constructor injection and calls `CreateChangeSet()` directly:
 
