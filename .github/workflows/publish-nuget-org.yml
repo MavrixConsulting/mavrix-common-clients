@@ -20,7 +20,7 @@ jobs:
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: 9.0.x
+        dotnet-version: 10.0.x
     - name: Validate lock files (no drift)
       run: dotnet restore Mavrix.Common.sln --locked-mode
 
@@ -40,15 +40,16 @@ jobs:
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: 9.0.x
+        dotnet-version: 10.0.x
         
     - name: Restore dependencies (locked mode already validated)
-      run: dotnet restore src/Dataverse/Dataverse.csproj --locked-mode
+      run: dotnet restore Mavrix.Common.sln --locked-mode
       
     - name: Build and Pack
       run: |
-        dotnet build src/Dataverse/Dataverse.csproj --no-restore --configuration Release
-        dotnet pack src/Dataverse/Dataverse.csproj --configuration Release --output ./Artifacts /p:Version=$VERSION --include-symbols
+        dotnet build Mavrix.Common.sln --no-restore --configuration Release /p:Version=$VERSION
+        dotnet test tests/Mavrix.Common.Dataverse.Tests/Mavrix.Common.Dataverse.Tests.csproj --no-build --configuration Release
+        dotnet pack Mavrix.Common.sln --no-build --configuration Release --output ./Artifacts /p:Version=$VERSION --include-symbols
 
     - name: NuGet login (OIDC → temp API key)
       uses: NuGet/login@v1

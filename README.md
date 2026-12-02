@@ -365,55 +365,90 @@ var result = await _batchService
     .ExecuteAsync(ct);
 ```
 
-The caller needs the `prvBypassCustomBusinessLogic` privilege. When mocking `IDataverseBatchService`, forward the argument so the recorded change set receives the same defaults:
+The caller needs the `prvBypassCustomBusinessLogic` privilege. When mocking `IDataverseBatchService`, forward the argument so each recorder receives the same defaults:
 ```csharp
+var recordedChangeSets = new List<RecordingDataverseChangeSet>();
 batchService.CreateChangeSet(Arg.Any<DataverseWriteOptions?>())
-    .Returns(ci => realBatchService.CreateChangeSet(ci.Arg<DataverseWriteOptions?>()));
+    .Returns(ci =>
+    {
+        var recorded = new RecordingDataverseChangeSet(jsonOptions, ci.Arg<DataverseWriteOptions?>());
+        recordedChangeSets.Add(recorded);
+        return recorded;
+    });
 ```
 
 ### Batch testability seam
-- Inspect built operations before execution in tests by using `IDataverseChangeSet`:
-  - `IReadOnlyList<DataverseBatchOperation> Operations`
+`IDataverseBatchService.CreateChangeSet()` returns `IDataverseChangeSet`, so both the service and its fluent change sets can be substituted with NSubstitute.
+This is a breaking change in 2.0.0: implementations of the service interface must return `IDataverseChangeSet`.
+The concrete `DataverseBatchService.CreateChangeSet()` still returns `DataverseBatchBuilder`.
 
-Unit test example:
+For typed assertions without configuring fluent substitutes or HTTP clients, install the companion package **in the test project only**:
+
+```shell
+dotnet add package Mavrix.Common.Dataverse.Testing --version 2.0.0
+```
+
+It targets the same frameworks as the main package and adds no test-framework, NSubstitute or Service Bus dependencies.
+
+The following service still receives `IDataverseBatchService` through constructor injection and calls `CreateChangeSet()` directly:
+
 ```csharp
+public sealed class ContactWriteService(IDataverseBatchService batchService)
+{
+    public async Task UpdateContactAndCreateRelatedAsync(Guid contactId, CancellationToken ct)
+    {
+        await batchService.CreateChangeSet()
+            .Update(new DataverseKey(contactId), new Contact(), contentId: 1)
+            .Create(new Account(), contentId: 2)
+            .ExecuteAsync(ct);
+    }
+}
+```
+
+Test using xUnit and NSubstitute:
+
+```csharp
+using Mavrix.Common.Dataverse.Testing;
+using Mavrix.Common.Dataverse.Serialization;
+
 [Fact]
 public async Task Handler_Builds_Expected_Batch_Operations_With_Mocked_BatchService()
 {
-    // Arrange
-    var jsonOptions = new JsonSerializerOptions();
-    var httpClient = Substitute.For<IDataverseHttpClient>();
-    httpClient.ApiUrl.Returns("https://org.crm4.dynamics.com/api/data/v9.2");
-    httpClient.ExecuteBatchAsync(Arg.Any<HttpContent>(), Arg.Any<CancellationToken>())
-              .Returns(new HttpResponseMessage(HttpStatusCode.OK));
-
-    // Real change set instance used only for recording operations
-    var realBatchService = new DataverseBatchService(httpClient, jsonOptions);
-    var recordedChangeSet = realBatchService.CreateChangeSet();
-
-    // Your app/service still gets IDataverseBatchService via DI (mocked)
+    var jsonOptions = DataverseJsonSerializerOptionsFactory.Create(null, []);
+    var recorded = new RecordingDataverseChangeSet(jsonOptions);
     var batchService = Substitute.For<IDataverseBatchService>();
-    batchService.CreateChangeSet().Returns(recordedChangeSet);
-
+    batchService.CreateChangeSet().Returns(recorded);
     var sut = new ContactWriteService(batchService);
     var contactId = Guid.NewGuid();
 
-    // Act
     await sut.UpdateContactAndCreateRelatedAsync(contactId, CancellationToken.None);
 
-    var operations = ((IDataverseChangeSet)recordedChangeSet).Operations.ToList();
-
-    // Assert
-    Assert.Equal(2, operations.Count);
-    Assert.Equal(HttpMethod.Patch, operations[0].Method);
-    Assert.Equal("contacts(emailaddress1='ada@example.com')", operations[0].Uri);
-    Assert.Equal(HttpMethod.Post, operations[1].Method);
-    Assert.Equal("accounts", operations[1].Uri);
-
-    var firstBody = await operations[0].Content!.ReadAsStringAsync();
-    Assert.Contains("ParentCustomerId_contact@odata.bind", firstBody);
+    Assert.Single(recorded.Updates<Contact>());
+    Assert.Single(recorded.Creates<Account>());
+    Assert.Equal(new DataverseKey(contactId), recorded.RecordedOperations[0].Key);
+    Assert.Equal(1, recorded.ExecutionCount);
 }
 ```
+
+`Creates<T>()`, `Updates<T>()` and `Upserts<T>()` expose original payloads for the exact generic table type.
+`RecordedOperations` also exposes insertion order, method, table type, keys, content IDs and the original per-operation options (before merging with defaults), including deletes.
+Payloads and options retain object references, not deep snapshots; avoid mutating them after adding operations.
+Create a fresh recorder for each change set when the code under test builds multiple batches.
+
+`Operations` exposes the real builder's serialized operations and merged headers, for focused assertions about omitted properties, explicit nulls or OData bindings.
+Pass the application's actual serializer configuration (including custom configurators), not unrelated test defaults.
+The public `DataverseBatchBuilder` constructor also allows composing a real builder with a substituted `IDataverseBatchService` executor.
+
+Execution records attempts and the last cancellation token, rejects empty change sets, and honors pre-canceled tokens.
+Set `Result` to supply operation results/created IDs, or `ExecuteHandler` to simulate asynchronous outcomes and failures:
+
+```csharp
+recorded.ExecuteHandler = ct => ValueTask.FromException<DataverseBatchResult>(
+    new InvalidOperationException("Simulated execution failure"));
+```
+
+The default result is empty; it does not invent successful operation responses or generated IDs.
+The recorder does not send HTTP, enforce Dataverse server rules or simulate rollback.
 
 If you build operations directly (without the fluent builder), pass the shared `JsonSerializerOptions` explicitly:
 ```csharp
@@ -444,6 +479,59 @@ var post = context?.PostImage;      // Post image
 if (target?.TryGetAttributeValue<string>("name", out var name)) { }
 ```
 Supports: InputParameters, Pre/Post images, nested ParentContext, OptionSetValue, EntityReference, Money, EntityCollection, ColumnSet, Relationship, primitives, Microsoft `/Date(�. )/` timestamps.
+
+### Building contexts for tests
+
+The companion `Mavrix.Common.Dataverse.Testing` package includes `DataverseContextBuilder`:
+
+```csharp
+using Mavrix.Common.Dataverse.Context;
+using Mavrix.Common.Dataverse.Testing;
+
+var context = DataverseContextBuilder.Update("mavx_exit", exitId)
+    .WithTargetAttribute("statuscode", new OptionSetValue { Value = 2 })
+    .WithTargetAttribute("mavx_contact_id", new EntityReference
+    {
+        LogicalName = "contact",
+        Id = contactId
+    })
+    .WithTargetAttribute("mavx_section_id", null)
+    .WithPreImageAttribute("statuscode", new OptionSetValue { Value = 1 })
+    .WithStage(40)
+    .WithOperationCreatedOn(new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero))
+    .Build();
+
+await handler.HandleAsync(context, cancellationToken);
+```
+
+- `Create`, `Update` and `Delete` require explicit entity names and IDs. The default stage is 40; timestamps are absent unless supplied.
+- Create/Update use an `Entity` target. Delete uses an `EntityReference` input parameter, so the existing `context.Target` convenience property is null for Delete.
+- Use `new DataverseContextBuilder(messageName, entityName, id)` for other messages; no target is inferred.
+- `WithInputParameter` supports additional parameters or an explicit replacement Target.
+- Pre/post images are absent unless supplied; they are not inferred from the target. Use `WithPreImage`/`WithPostImage` for full entities or the attribute helpers for sparse images. Both accept custom image names.
+- Explicit null attributes remain present; unspecified attributes remain absent.
+- Request, organization and user IDs, and parent context can be set explicitly.
+- Each `Build()` creates independent context, target and image collections. Attribute values, arbitrary input values and parent contexts are shallow references, not deep clones.
+
+#### Service Bus trigger tests
+
+Functions that parse the message body themselves need JSON, not a context object. `BuildJson()` writes the Dataverse (DataContract JSON) message format, so the function's own `ToObjectFromJson<DataverseExecutionContext>()` call is exercised. The package has no Service Bus dependency; create the message in your test project:
+
+```csharp
+var json = DataverseContextBuilder.Update("mavx_occupation", occupationId)
+    .WithTargetAttribute("mavx_start_date", new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc))
+    .BuildJson();
+
+var message = ServiceBusModelFactory.ServiceBusReceivedMessage(body: BinaryData.FromString(json));
+await function.Run(message, actions, CancellationToken.None);
+```
+
+- Supported values: `null`, `string`, `bool`, `int`, `long`, `decimal`, finite `double`, `Guid`, UTC `DateTime`, `DateTimeOffset`, `OptionSetValue`, `EntityReference`, `Money` and `EntityCollection` (plus `Entity` as an input parameter). Anything else, including `DateOnly`, local/unspecified `DateTime` and `Relationship`/`ColumnSet`, throws `NotSupportedException` instead of producing a guessed format.
+- Dates are written as `/Date(milliseconds+0000)/`. The parser reads them back as `DateTimeOffset`, exactly as it does for real Dataverse messages.
+- Target and input-parameter entities carry an `Entity` `__type` discriminator; image entities do not, matching the SDK's DataContract output.
+- Only modeled context properties are written. This is not a complete Dataverse serializer: keep at least one sanitized, real captured message per entity/message as a fixture to guard against format drift.
+
+The production context converters remain read-only; JSON writing lives only in the testing package.
 
 ## Authentication
 Uses `DefaultAzureCredential` (Managed Identity, Service Principal, etc.). Ensure:

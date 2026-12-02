@@ -23,11 +23,20 @@ namespace Mavrix.Common.Dataverse.Batch
 		private readonly List<DataverseBatchOperation> _operations = [];
 		private readonly DataverseWriteOptions? _defaultOperationOptions;
 
-		internal DataverseBatchBuilder(
+		/// <summary>
+		/// Creates a change set using the supplied executor and serializer configuration.
+		/// </summary>
+		/// <param name="batchService">Service used when the change set is executed.</param>
+		/// <param name="jsonSerializerOptions">Serializer configuration for operation payloads.</param>
+		/// <param name="defaultOperationOptions">Default options applied to each operation.</param>
+		public DataverseBatchBuilder(
 			IDataverseBatchService batchService,
 			JsonSerializerOptions jsonSerializerOptions,
 			DataverseWriteOptions? defaultOperationOptions = null)
 		{
+			ArgumentNullException.ThrowIfNull(batchService);
+			ArgumentNullException.ThrowIfNull(jsonSerializerOptions);
+
 			_batchService = batchService;
 			_jsonSerializerOptions = jsonSerializerOptions;
 			_defaultOperationOptions = defaultOperationOptions is null

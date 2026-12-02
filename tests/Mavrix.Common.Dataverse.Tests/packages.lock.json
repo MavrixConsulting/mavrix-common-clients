@@ -535,6 +535,12 @@
           "Microsoft.Extensions.Caching.Memory": "[10.0.1, )",
           "Microsoft.Extensions.Http.Resilience": "[10.1.0, )"
         }
+      },
+      "Mavrix.Common.Dataverse.Testing": {
+        "type": "Project",
+        "dependencies": {
+          "Mavrix.Common.Dataverse": "[2.0.0, )"
+        }
       }
     }
   }

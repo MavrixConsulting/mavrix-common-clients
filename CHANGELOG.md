@@ -8,6 +8,12 @@ The format is based on Keep a Changelog (https://keepachangelog.com/en/1.1.0/) a
 ### Added
 - Keyed Dataverse clients, repositories, and batch services for applications connecting to multiple environments, with named configuration, startup validation, and per-key serializer options.
 - Optional keyed continuation-token pagers with per-key lifetimes and token isolation.
+- Companion `Mavrix.Common.Dataverse.Testing` package with an execution context builder (in-memory contexts and Dataverse JSON message bodies via `BuildJson()`) and a typed recording change set, without Service Bus or test-framework dependencies.
+- Public `DataverseBatchBuilder` constructor for composition with a custom or substituted batch executor.
+
+### Changed
+- **Breaking (2.0.0):** `IDataverseBatchService.CreateChangeSet` now returns `IDataverseChangeSet` rather than the sealed concrete builder, enabling fluent change set substitution. The concrete service retains its concrete return type.
+- Build and release workflows now build, test and pack the companion testing package alongside the main package using .NET 10.
 
 ## [1.0.7] - 2026-02-25
 ### Added

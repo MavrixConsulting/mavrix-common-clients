@@ -137,7 +137,7 @@ namespace Mavrix.Common.Dataverse.Batch
 		/// Headers on the outer <c>$batch</c> request are not applied to operations by Dataverse, so use this instead.
 		/// </param>
 		/// <returns>A new change set builder instance.</returns>
-		DataverseBatchBuilder CreateChangeSet(DataverseWriteOptions? defaultOptions = null);
+		IDataverseChangeSet CreateChangeSet(DataverseWriteOptions? defaultOptions = null);
 
 		/// <summary>
 		/// Executes write operations in a single Dataverse change set.
@@ -177,6 +177,11 @@ namespace Mavrix.Common.Dataverse.Batch
 		public DataverseBatchBuilder CreateChangeSet(DataverseWriteOptions? defaultOptions = null)
 		{
 			return new DataverseBatchBuilder(this, _jsonSerializerOptions, defaultOptions);
+		}
+
+		IDataverseChangeSet IDataverseBatchService.CreateChangeSet(DataverseWriteOptions? defaultOptions)
+		{
+			return CreateChangeSet(defaultOptions);
 		}
 
 		/// <inheritdoc />

@@ -7,6 +7,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Dataverse", "src\Dataverse\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mavrix.Common.Dataverse.Tests", "tests\Mavrix.Common.Dataverse.Tests\Mavrix.Common.Dataverse.Tests.csproj", "{1A8757B9-2CA8-8D56-F3F0-6AE45228A304}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Dataverse.Testing", "src\Dataverse.Testing\Dataverse.Testing.csproj", "{F237BF2E-F65D-4615-8112-CF8FE3E47499}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -21,6 +23,10 @@ Global
 		{1A8757B9-2CA8-8D56-F3F0-6AE45228A304}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1A8757B9-2CA8-8D56-F3F0-6AE45228A304}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{1A8757B9-2CA8-8D56-F3F0-6AE45228A304}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F237BF2E-F65D-4615-8112-CF8FE3E47499}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F237BF2E-F65D-4615-8112-CF8FE3E47499}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F237BF2E-F65D-4615-8112-CF8FE3E47499}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F237BF2E-F65D-4615-8112-CF8FE3E47499}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
