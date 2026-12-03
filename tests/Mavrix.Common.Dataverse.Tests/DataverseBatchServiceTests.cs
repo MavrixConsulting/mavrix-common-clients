@@ -1,6 +1,7 @@
 using Mavrix.Common.Dataverse.Batch;
 using Mavrix.Common.Dataverse.Clients;
 using Mavrix.Common.Dataverse.DTO;
+using Mavrix.Common.Dataverse.Options;
 using NSubstitute;
 using System.Net;
 using System.Reflection;
@@ -130,11 +131,11 @@ namespace Mavrix.Common.Dataverse.Tests
 					new DataverseKey("emailaddress1", "ada@example.com"),
 					new Contact { ParentCustomerIdContact = contactParentId },
 					contentId: 11,
-					headers: new Dictionary<string, string> { ["x-custom-update"] = "update-header" })
+					options: new DataverseWriteOptions { AdditionalHeaders = new Dictionary<string, string> { ["x-custom-update"] = "update-header" } })
 				.Create(
 					new Contact { ParentCustomerIdAccount = new DataverseKey("accountnumber", "ACME-001") },
 					contentId: 12,
-					headers: new Dictionary<string, string> { ["x-custom-create"] = "create-header" });
+					options: new DataverseWriteOptions { AdditionalHeaders = new Dictionary<string, string> { ["x-custom-create"] = "create-header" } });
 
 			// Assert
 			Assert.Equal(2, changeSet.Operations.Count);
@@ -159,6 +160,35 @@ namespace Mavrix.Common.Dataverse.Tests
 			var createBody = await createOperation.Content!.ReadAsStringAsync();
 			Assert.Contains("ParentCustomerId_account@odata.bind", createBody);
 			Assert.Contains("ACME-001", createBody);
+		}
+
+		[Fact]
+		public async Task ExecuteChangeSetAsync_Sends_Tags_In_Encoded_Operation_Uris()
+		{
+			var client = Substitute.For<IDataverseHttpClient>();
+			client.ApiUrl.Returns("https://org.crm4.dynamics.com/api/data/v9.2");
+
+			HttpContent? capturedBatchContent = null;
+			client.ExecuteBatchAsync(Arg.Do<HttpContent>(content => capturedBatchContent = content), Arg.Any<CancellationToken>())
+				.Returns(new HttpResponseMessage(HttpStatusCode.OK));
+
+			var service = new DataverseBatchService(client, JsonOptions);
+			var options = new DataverseWriteOptions { Tag = "migration+sync & review" };
+			var key = new DataverseKey("emailaddress1", "ada@example.com");
+			var changeSet = service.CreateChangeSet()
+				.Create(new Account(), options: options)
+				.Update(key, new Contact(), options: options)
+				.Upsert(key, new Contact(), options: options)
+				.Delete<Contact>(key, options: options);
+
+			await changeSet.ExecuteAsync();
+
+			var payload = await capturedBatchContent!.ReadAsStringAsync();
+			Assert.Contains("POST /api/data/v9.2/accounts?tag=migration%2Bsync%20%26%20review HTTP/1.1", payload);
+			Assert.Contains("PATCH /api/data/v9.2/contacts(emailaddress1='ada@example.com')?tag=migration%2Bsync%20%26%20review HTTP/1.1", payload);
+			Assert.Contains("PUT /api/data/v9.2/contacts(emailaddress1='ada@example.com')?tag=migration%2Bsync%20%26%20review HTTP/1.1", payload);
+			Assert.Contains("DELETE /api/data/v9.2/contacts(emailaddress1='ada@example.com')?tag=migration%2Bsync%20%26%20review HTTP/1.1", payload);
+			Assert.DoesNotContain("MSCRM.Tag:", payload);
 		}
 
 		[Fact]
@@ -191,6 +221,50 @@ namespace Mavrix.Common.Dataverse.Tests
 			Assert.Contains("ParentCustomerId_contact@odata.bind", payload);
 			Assert.Contains(parentContactId.ToString(), payload);
 			Assert.Empty(result.OperationResults);
+		}
+
+		[Fact]
+		public async Task CreateChangeSet_With_Default_Headers_Applies_Them_To_Every_Operation()
+		{
+			// Arrange
+			var client = Substitute.For<IDataverseHttpClient>();
+			client.ApiUrl.Returns("https://org.crm4.dynamics.com/api/data/v9.2");
+
+			HttpContent? capturedBatchContent = null;
+			client.ExecuteBatchAsync(Arg.Do<HttpContent>(content => capturedBatchContent = content), Arg.Any<CancellationToken>())
+				.Returns(new HttpResponseMessage(HttpStatusCode.OK));
+
+			var service = new DataverseBatchService(client, JsonOptions);
+			var defaults = new DataverseWriteOptions
+			{
+				BypassBusinessLogic = DataverseBypassLogic.CustomSync,
+				AdditionalHeaders = new Dictionary<string, string> { ["x-custom-default"] = "from-default" }
+			};
+			var key = new DataverseKey("emailaddress1", "ada@example.com");
+
+			// Act
+			var changeSet = service
+				.CreateChangeSet(defaults)
+				.Create(new Account())
+				.Update(key, new Contact())
+				.Upsert(key, new Contact())
+				.Delete<Contact>(key, options: new DataverseWriteOptions { BypassBusinessLogic = DataverseBypassLogic.CustomSync | DataverseBypassLogic.CustomAsync });
+
+			((Dictionary<string, string>)defaults.AdditionalHeaders!)["x-custom-default"] = "mutated-after-creation";
+			await changeSet.ExecuteAsync(CancellationToken.None);
+
+			// Assert
+			var operations = ((IDataverseChangeSet)changeSet).Operations;
+			Assert.Equal("CustomSync", operations[0].Headers["MSCRM.BypassBusinessLogicExecution"]);
+			Assert.Equal("from-default", operations[0].Headers["x-custom-default"]);
+			Assert.Equal("*", operations[1].Headers["If-Match"]);
+			Assert.Equal("CustomSync", operations[2].Headers["MSCRM.BypassBusinessLogicExecution"]);
+			Assert.Equal("CustomSync,CustomAsync", operations[3].Headers["MSCRM.BypassBusinessLogicExecution"]);
+			Assert.Single(operations[3].Headers, h => h.Key.Equals("MSCRM.BypassBusinessLogicExecution", StringComparison.OrdinalIgnoreCase));
+
+			var payload = await capturedBatchContent!.ReadAsStringAsync();
+			Assert.Equal(3, payload.Split("MSCRM.BypassBusinessLogicExecution: CustomSync\r\n").Length - 1);
+			Assert.DoesNotContain("mutated-after-creation", payload);
 		}
 
 		[Fact]

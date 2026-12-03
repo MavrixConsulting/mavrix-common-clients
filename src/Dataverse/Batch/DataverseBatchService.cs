@@ -1,5 +1,6 @@
 using Mavrix.Common.Dataverse.Clients;
 using Mavrix.Common.Dataverse.DTO;
+using Mavrix.Common.Dataverse.Options;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -75,7 +76,7 @@ namespace Mavrix.Common.Dataverse.Batch
 		IDataverseChangeSet Create<TTable>(
 			TTable payload,
 			int? contentId = null,
-			IReadOnlyDictionary<string, string>? headers = null)
+			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable;
 
 		/// <summary>
@@ -85,7 +86,7 @@ namespace Mavrix.Common.Dataverse.Batch
 			DataverseKey key,
 			TTable payload,
 			int? contentId = null,
-			IReadOnlyDictionary<string, string>? headers = null)
+			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable;
 
 		/// <summary>
@@ -95,7 +96,7 @@ namespace Mavrix.Common.Dataverse.Batch
 			DataverseKey key,
 			TTable payload,
 			int? contentId = null,
-			IReadOnlyDictionary<string, string>? headers = null)
+			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable;
 
 		/// <summary>
@@ -104,13 +105,13 @@ namespace Mavrix.Common.Dataverse.Batch
 		IDataverseChangeSet Delete<TTable>(
 			DataverseKey key,
 			int? contentId = null,
-			IReadOnlyDictionary<string, string>? headers = null)
+			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable;
 
 		/// <summary>
 		/// Executes the built operations as an atomic Dataverse change set.
 		/// </summary>
-		ValueTask<DataverseBatchResult> ExecuteAsync(CancellationToken cancellationToken);
+		ValueTask<DataverseBatchResult> ExecuteAsync(CancellationToken cancellationToken = default);
 	}
 
 	/// <summary>
@@ -130,8 +131,13 @@ namespace Mavrix.Common.Dataverse.Batch
 		///     .ExecuteAsync(cancellationToken);
 		/// </code>
 		/// </example>
+		/// <param name="defaultOptions">
+		/// Optional write options applied to every operation added to the change set.
+		/// Options passed to an individual operation take precedence.
+		/// Headers on the outer <c>$batch</c> request are not applied to operations by Dataverse, so use this instead.
+		/// </param>
 		/// <returns>A new change set builder instance.</returns>
-		DataverseBatchBuilder CreateChangeSet();
+		IDataverseChangeSet CreateChangeSet(DataverseWriteOptions? defaultOptions = null);
 
 		/// <summary>
 		/// Executes write operations in a single Dataverse change set.
@@ -139,7 +145,7 @@ namespace Mavrix.Common.Dataverse.Batch
 		/// <param name="operations">Operations to execute atomically in order.</param>
 		/// <param name="cancellationToken">Cancellation token for the request.</param>
 		/// <returns>Parsed operation results including content-id, status code, and created entity ids when returned.</returns>
-		ValueTask<DataverseBatchResult> ExecuteChangeSetAsync(IReadOnlyList<DataverseBatchOperation> operations, CancellationToken cancellationToken);
+		ValueTask<DataverseBatchResult> ExecuteChangeSetAsync(IReadOnlyList<DataverseBatchOperation> operations, CancellationToken cancellationToken = default);
 	}
 
 	/// <summary>
@@ -168,13 +174,18 @@ namespace Mavrix.Common.Dataverse.Batch
 		}
 
 		/// <inheritdoc />
-		public DataverseBatchBuilder CreateChangeSet()
+		public DataverseBatchBuilder CreateChangeSet(DataverseWriteOptions? defaultOptions = null)
 		{
-			return new DataverseBatchBuilder(this, _jsonSerializerOptions);
+			return new DataverseBatchBuilder(this, _jsonSerializerOptions, defaultOptions);
+		}
+
+		IDataverseChangeSet IDataverseBatchService.CreateChangeSet(DataverseWriteOptions? defaultOptions)
+		{
+			return CreateChangeSet(defaultOptions);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask<DataverseBatchResult> ExecuteChangeSetAsync(IReadOnlyList<DataverseBatchOperation> operations, CancellationToken cancellationToken)
+		public async ValueTask<DataverseBatchResult> ExecuteChangeSetAsync(IReadOnlyList<DataverseBatchOperation> operations, CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(operations);
 			if (operations.Count == 0)

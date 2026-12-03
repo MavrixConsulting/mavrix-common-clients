@@ -50,11 +50,6 @@ namespace Mavrix.Common.Dataverse.QueryBuilder
 		/// </summary>
 		public bool? ReturnCount { get; private set; }
 		/// <summary>
-		/// Gets a value indicating whether to include annotations in the response.
-		/// </summary>
-		public bool IncludeAnnotations { get; private set; }
-
-		/// <summary>
 		/// Specifies the properties to select.
 		/// </summary>
 		/// <param name="properties">The property names to include.</param>
@@ -138,16 +133,6 @@ namespace Mavrix.Common.Dataverse.QueryBuilder
 		public DataverseQueryBuilder Count()
 		{
 			ReturnCount = true;
-			return this;
-		}
-
-	/// <summary>
-	/// Includes annotations in the query response (for example, <c>odata.*</c> metadata fields).
-	/// </summary>
-		/// <returns>The current builder instance.</returns>
-		public DataverseQueryBuilder SetIncludeAnnotations()
-		{
-			IncludeAnnotations = true;
 			return this;
 		}
 

@@ -1,4 +1,5 @@
 ﻿using Mavrix.Common.Dataverse.AuthenticationTokenProvider;
+using Mavrix.Common.Dataverse.DTO;
 using Mavrix.Common.Dataverse.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -20,54 +21,85 @@ namespace Mavrix.Common.Dataverse.Clients
 		/// </summary>
 		/// <param name="uri">Relative resource path (entity set and optional query).</param>
 		/// <param name="content">HTTP content to post.</param>
+		/// <param name="options">Optional Dataverse write request options.</param>
 		/// <param name="cancellationToken">Token to cancel the operation.</param>
 		/// <returns>The created record identifier if returned.</returns>
-		ValueTask<Guid?> CreateAsync(string uri, HttpContent content, CancellationToken cancellationToken);
+		ValueTask<Guid?> CreateAsync(string uri, HttpContent content, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default);
 		/// <summary>
 		/// Retrieves a single resource.
 		/// </summary>
 		/// <typeparam name="T">Type to deserialize the response into.</typeparam>
 		/// <param name="uri">Relative resource path.</param>
+		/// <param name="options">Optional Dataverse read request options.</param>
 		/// <param name="cancellationToken">Token to cancel the operation.</param>
-		/// <param name="includeAnnotations">Whether to request OData annotations.</param>
-		/// <returns>The deserialized resource or <see langword="null"/>.</returns>
-		ValueTask<T?> GetAsync<T>(string uri, CancellationToken cancellationToken, bool includeAnnotations = false);
+		/// <returns>The deserialized resource, or <see langword="null"/> when the record does not exist.</returns>
+		ValueTask<T?> GetAsync<T>(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
 		/// <summary>
 		/// Streams a paged list of resources.
 		/// </summary>
 		/// <typeparam name="T">Type to deserialize each item into.</typeparam>
 		/// <param name="uri">Relative resource path.</param>
+		/// <param name="options">Optional Dataverse read request options.</param>
 		/// <param name="cancellationToken">Token to cancel the operation.</param>
-		/// <param name="includeAnnotations">Whether to request OData annotations.</param>
 		/// <returns>An async sequence of deserialized items.</returns>
-		IAsyncEnumerable<T> GetListAsync<T>(string uri, CancellationToken cancellationToken, bool includeAnnotations = false);
+		IAsyncEnumerable<T> GetListAsync<T>(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
+		/// <summary>
+		/// Retrieves a single page of resources without following <c>@odata.nextLink</c>.
+		/// </summary>
+		/// <typeparam name="T">Type to deserialize each item into.</typeparam>
+		/// <param name="uri">Relative resource path.</param>
+		/// <param name="options">Optional Dataverse read request options. Use <see cref="DataverseReadOptions.MaxPageSize"/> to control the page size.</param>
+		/// <param name="cancellationToken">Token to cancel the operation.</param>
+		/// <returns>The records on the page and the link to the next page, if any.</returns>
+		ValueTask<DataversePage<T>> GetPageAsync<T>(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
+		/// <summary>
+		/// Retrieves the page an <c>@odata.nextLink</c> from a previous page points to, without following further links.
+		/// </summary>
+		/// <typeparam name="T">Type to deserialize each item into.</typeparam>
+		/// <param name="nextLink">Absolute next link returned by <see cref="GetPageAsync{T}"/> or a previous call to this method.</param>
+		/// <param name="options">Optional Dataverse read request options. Pass the same options as for the first page so page size and annotations stay consistent.</param>
+		/// <param name="cancellationToken">Token to cancel the operation.</param>
+		/// <returns>The records on the page and the link to the next page, if any.</returns>
+		/// <exception cref="ArgumentException">The link does not point to this client's Dataverse Web API.</exception>
+		ValueTask<DataversePage<T>> GetNextPageAsync<T>(string nextLink, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
+		/// <summary>
+		/// Downloads binary file content as a stream together with the file metadata returned in the response headers.
+		/// </summary>
+		/// <param name="uri">Relative resource path, e.g. <c>accounts(id)/filecolumn/$value</c>.</param>
+		/// <param name="options">Optional Dataverse read request options.</param>
+		/// <param name="cancellationToken">Token to cancel the operation.</param>
+		/// <returns>The downloaded file, or <see langword="null"/> when the record or file does not exist.</returns>
+		ValueTask<DataverseFile?> DownloadFileAsync(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default);
 		/// <summary>
 		/// Updates an existing record.
 		/// </summary>
 		/// <param name="uri">Relative resource path.</param>
 		/// <param name="content">HTTP content to patch.</param>
+		/// <param name="options">Optional Dataverse write request options.</param>
 		/// <param name="cancellationToken">Token to cancel the operation.</param>
-		ValueTask UpdateAsync(string uri, HttpContent content, CancellationToken cancellationToken);
+		ValueTask UpdateAsync(string uri, HttpContent content, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default);
 		/// <summary>
 		/// Creates or updates a record using PUT semantics.
 		/// </summary>
 		/// <param name="uri">Relative resource path.</param>
 		/// <param name="content">HTTP content to put.</param>
+		/// <param name="options">Optional Dataverse write request options.</param>
 		/// <param name="cancellationToken">Token to cancel the operation.</param>
-		ValueTask UpsertAsync(string uri, HttpContent content, CancellationToken cancellationToken);
+		ValueTask UpsertAsync(string uri, HttpContent content, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default);
 		/// <summary>
 		/// Deletes a record, ignoring not found responses.
 		/// </summary>
 		/// <param name="uri">Relative resource path.</param>
+		/// <param name="options">Optional Dataverse write request options.</param>
 		/// <param name="cancellationToken">Token to cancel the operation.</param>
-		ValueTask DeleteAsync(string uri, CancellationToken cancellationToken);
+		ValueTask DeleteAsync(string uri, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default);
 		/// <summary>
 		/// Executes a Dataverse <c>$batch</c> request.
 		/// </summary>
 		/// <param name="content">Multipart batch request content.</param>
 		/// <param name="cancellationToken">Token to cancel the operation.</param>
 		/// <returns>The batch response message.</returns>
-		ValueTask<HttpResponseMessage> ExecuteBatchAsync(HttpContent content, CancellationToken cancellationToken);
+		ValueTask<HttpResponseMessage> ExecuteBatchAsync(HttpContent content, CancellationToken cancellationToken = default);
 		/// <summary>
 		/// Gets the base API URL used by the client.
 		/// </summary>
@@ -112,83 +144,178 @@ namespace Mavrix.Common.Dataverse.Clients
 			ApiUrl = $"{baseUrl}/api/data/v9.2";
 		}
 
-		/// <summary>
-		/// Header for requesting all annotations from Dataverse responses.
-		/// </summary>
-		internal static readonly KeyValuePair<string, string> IncludeAnnotations = new("Prefer", "odata.include-annotations=\"*\"");
-
 		/// <inheritdoc />
-		public async ValueTask<Guid?> CreateAsync(string uri, HttpContent content, CancellationToken cancellationToken)
+		public async ValueTask<Guid?> CreateAsync(string uri, HttpContent content, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			var requestUri = new Uri($"{ApiUrl}/{uri}");
+			var requestUri = new Uri($"{ApiUrl}/{options?.AppendTagToUri(uri) ?? uri}");
 
-			var response = await SendAsync(HttpMethod.Post, requestUri, content, [], cancellationToken);
+			var response = await SendAsync(HttpMethod.Post, requestUri, content, options?.GetHeaders() ?? [], cancellationToken);
 
 			return TryParseEntityId(response);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask<T?> GetAsync<T>(string uri, CancellationToken cancellationToken, bool includeAnnotations = false)
+		public async ValueTask<T?> GetAsync<T>(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			var requestUri = new Uri($"{ApiUrl}/{uri}");
 
-			KeyValuePair<string, string>[] headers = includeAnnotations ? [IncludeAnnotations] : [];
+			var headers = options?.GetHeaders() ?? [];
 
-			var response = await SendAsync(HttpMethod.Get, requestUri, null, headers, cancellationToken);
+			HttpResponseMessage response;
+			try
+			{
+				response = await SendAsync(HttpMethod.Get, requestUri, null, headers, cancellationToken);
+			}
+			catch (DataverseException ex) when (IsRecordNotFound(ex))
+			{
+				return default;
+			}
 
 			return await response.Content.ReadFromJsonAsync<T>(cancellationToken);
 		}
 
+		private static bool IsRecordNotFound(DataverseException ex) =>
+			ex.StatusCode == HttpStatusCode.NotFound
+			&& string.Equals(ex.ErrorCode, RecordNotFoundErrorCode, StringComparison.OrdinalIgnoreCase);
+
+		private const string RecordNotFoundErrorCode = "0x80040217";
+
 		/// <inheritdoc />
-		public async IAsyncEnumerable<T> GetListAsync<T>(string uri, [EnumeratorCancellation] CancellationToken cancellationToken, bool includeAnnotations = false)
+		public async IAsyncEnumerable<T> GetListAsync<T>(string uri, DataverseReadOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			Uri? requestUri = new($"{ApiUrl}/{uri}");
 
-			KeyValuePair<string, string>[] headers = includeAnnotations ? [IncludeAnnotations] : [];
+			var headers = options?.GetHeaders() ?? [];
 
 			while (requestUri is not null)
 			{
-				var response = await SendAsync(HttpMethod.Get, requestUri, null, headers, cancellationToken);
-				var result = await response.Content.ReadFromJsonAsync<ODataResponse<T>>(cancellationToken);
-				if (result is null)
-				{
-					yield break;
-				}
-				foreach (var item in result.Values)
+				var page = await GetPageAsync<T>(requestUri, headers, cancellationToken);
+				foreach (var item in page.Items)
 				{
 					yield return item;
 				}
 
-				requestUri = string.IsNullOrEmpty(result.NextLink) ? null : new Uri(result.NextLink);
+				requestUri = page.HasMore ? new Uri(page.NextLink!) : null;
 			}
 		}
 
 		/// <inheritdoc />
-		public async ValueTask UpdateAsync(string uri, HttpContent content, CancellationToken cancellationToken)
+		public ValueTask<DataversePage<T>> GetPageAsync<T>(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			var requestUri = new Uri($"{ApiUrl}/{uri}");
 
-			KeyValuePair<string, string>[] headers = [new("If-Match", "*")];
+			return GetPageAsync<T>(requestUri, options?.GetHeaders() ?? [], cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public ValueTask<DataversePage<T>> GetNextPageAsync<T>(string nextLink, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			ArgumentException.ThrowIfNullOrWhiteSpace(nextLink);
+
+			if (!TryCreateApiUri(nextLink, out var requestUri))
+			{
+				throw new ArgumentException("The next link does not point to this Dataverse Web API.", nameof(nextLink));
+			}
+
+			return GetPageAsync<T>(requestUri, options?.GetHeaders() ?? [], cancellationToken);
+		}
+
+		private async ValueTask<DataversePage<T>> GetPageAsync<T>(Uri requestUri, KeyValuePair<string, string>[] headers, CancellationToken cancellationToken)
+		{
+			var response = await SendAsync(HttpMethod.Get, requestUri, null, headers, cancellationToken);
+			var result = await response.Content.ReadFromJsonAsync<ODataResponse<T>>(cancellationToken);
+
+			return result is null
+				? new DataversePage<T>([], null)
+				: new DataversePage<T>(result.Values, string.IsNullOrEmpty(result.NextLink) ? null : result.NextLink);
+		}
+
+		// Only links on the configured Dataverse origin and Web API path are followed, so a link cannot send the bearer token elsewhere.
+		private bool TryCreateApiUri(string link, out Uri uri)
+		{
+			var apiUri = new Uri($"{ApiUrl}/");
+
+			if (Uri.TryCreate(link, UriKind.Absolute, out var candidate)
+				&& string.IsNullOrEmpty(candidate.UserInfo)
+				&& string.IsNullOrEmpty(candidate.Fragment)
+				&& Uri.Compare(candidate, apiUri, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0
+				&& candidate.AbsolutePath.StartsWith(apiUri.AbsolutePath, StringComparison.OrdinalIgnoreCase)
+				&& candidate.AbsolutePath.Length > apiUri.AbsolutePath.Length)
+			{
+				uri = candidate;
+				return true;
+			}
+
+			uri = null!;
+			return false;
+		}
+
+		/// <inheritdoc />
+		public async ValueTask<DataverseFile?> DownloadFileAsync(string uri, DataverseReadOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			var requestUri = new Uri($"{ApiUrl}/{uri}");
+
+			HttpResponseMessage response;
+			try
+			{
+				response = await SendAsync(HttpMethod.Get, requestUri, null, options?.GetHeaders() ?? [], HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+			}
+			catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+			{
+				return null;
+			}
+
+			if (response.StatusCode == HttpStatusCode.NoContent)
+			{
+				response.Dispose();
+				return null;
+			}
+
+			var fileName = GetHeaderValue(response, "x-ms-file-name");
+			var mimeType = GetHeaderValue(response, "mimetype") ?? response.Content.Headers.ContentType?.MediaType;
+			long? fileSize = long.TryParse(GetHeaderValue(response, "x-ms-file-size"), out var size) ? size : response.Content.Headers.ContentLength;
+
+			var content = await response.Content.ReadAsStreamAsync(cancellationToken);
+
+			return new DataverseFile(content, fileName, mimeType, fileSize);
+		}
+
+		private static string? GetHeaderValue(HttpResponseMessage response, string name)
+		{
+			if (response.Headers.TryGetValues(name, out var values) || response.Content.Headers.TryGetValues(name, out values))
+			{
+				return values.FirstOrDefault();
+			}
+
+			return null;
+		}
+
+		/// <inheritdoc />
+		public async ValueTask UpdateAsync(string uri, HttpContent content, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			var requestUri = new Uri($"{ApiUrl}/{options?.AppendTagToUri(uri) ?? uri}");
+
+			var headers = (options?.GetHeaders() ?? []).Append(new KeyValuePair<string, string>("If-Match", "*")).ToArray();
 
 			await SendAsync(HttpMethod.Patch, requestUri, content, headers, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask UpsertAsync(string uri, HttpContent content, CancellationToken cancellationToken)
+		public async ValueTask UpsertAsync(string uri, HttpContent content, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			var requestUri = new Uri($"{ApiUrl}/{uri}");
+			var requestUri = new Uri($"{ApiUrl}/{options?.AppendTagToUri(uri) ?? uri}");
 
-			await SendAsync(HttpMethod.Put, requestUri, content, [], cancellationToken);
+			await SendAsync(HttpMethod.Put, requestUri, content, options?.GetHeaders() ?? [], cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public async ValueTask DeleteAsync(string uri, CancellationToken cancellationToken)
+		public async ValueTask DeleteAsync(string uri, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			var requestUri = new Uri($"{ApiUrl}/{uri}");
+			var requestUri = new Uri($"{ApiUrl}/{options?.AppendTagToUri(uri) ?? uri}");
 
 			try
 			{
-				await SendAsync(HttpMethod.Delete, requestUri, null, [], cancellationToken);
+				await SendAsync(HttpMethod.Delete, requestUri, null, options?.GetHeaders() ?? [], cancellationToken);
 			}
 			catch (DataverseException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
 			{
@@ -197,7 +324,7 @@ namespace Mavrix.Common.Dataverse.Clients
 		}
 
 		/// <inheritdoc />
-		public async ValueTask<HttpResponseMessage> ExecuteBatchAsync(HttpContent content, CancellationToken cancellationToken)
+		public async ValueTask<HttpResponseMessage> ExecuteBatchAsync(HttpContent content, CancellationToken cancellationToken = default)
 		{
 			var requestUri = new Uri($"{ApiUrl}/$batch");
 
@@ -237,7 +364,12 @@ namespace Mavrix.Common.Dataverse.Clients
 		/// <returns>The HTTP response message.</returns>
 		/// <exception cref="DataverseException">Thrown when Dataverse returns an error payload.</exception>
 		/// <exception cref="DataverseHttpClientException">Thrown when an error occurs without a Dataverse payload.</exception>
-		public async ValueTask<HttpResponseMessage> SendAsync(HttpMethod method, Uri requestUri, HttpContent? content, KeyValuePair<string, string>[] headers, CancellationToken cancellationToken)
+		public ValueTask<HttpResponseMessage> SendAsync(HttpMethod method, Uri requestUri, HttpContent? content, KeyValuePair<string, string>[] headers, CancellationToken cancellationToken = default)
+		{
+			return SendAsync(method, requestUri, content, headers, HttpCompletionOption.ResponseContentRead, cancellationToken);
+		}
+
+		private async ValueTask<HttpResponseMessage> SendAsync(HttpMethod method, Uri requestUri, HttpContent? content, KeyValuePair<string, string>[] headers, HttpCompletionOption completionOption, CancellationToken cancellationToken)
 		{
 			var request = new HttpRequestMessage()
 			{
@@ -253,7 +385,7 @@ namespace Mavrix.Common.Dataverse.Clients
 
 			await SetAuthorizationHeader(request, cancellationToken);
 
-			var response = await _httpClient.SendAsync(request, cancellationToken);
+			var response = await _httpClient.SendAsync(request, completionOption, cancellationToken);
 
 			if (response.IsSuccessStatusCode)
 			{
