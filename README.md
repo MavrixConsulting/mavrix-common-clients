@@ -291,7 +291,7 @@ The disassociation example sends `DELETE accounts({accountId})/contact_customer_
 ## File Columns
 File column contents are not returned with the record; selecting the column only yields the file id. Use `DownloadFileAsync` to download the contents together with the file name, MIME type and size (`GET accounts({id})/sample_filecolumn/$value`):
 ```csharp
-await using var file = await _accounts.DownloadFileAsync(accountId, "sample_filecolumn", ct);
+await using var file = await _accounts.DownloadFileAsync(accountId, "sample_filecolumn", cancellationToken: ct);
 if (file is not null)
 {
     // file.FileName, file.MimeType, file.FileSize
