@@ -163,6 +163,35 @@ namespace Mavrix.Common.Dataverse.Tests
 		}
 
 		[Fact]
+		public async Task ExecuteChangeSetAsync_Sends_Tags_In_Encoded_Operation_Uris()
+		{
+			var client = Substitute.For<IDataverseHttpClient>();
+			client.ApiUrl.Returns("https://org.crm4.dynamics.com/api/data/v9.2");
+
+			HttpContent? capturedBatchContent = null;
+			client.ExecuteBatchAsync(Arg.Do<HttpContent>(content => capturedBatchContent = content), Arg.Any<CancellationToken>())
+				.Returns(new HttpResponseMessage(HttpStatusCode.OK));
+
+			var service = new DataverseBatchService(client, JsonOptions);
+			var options = new DataverseWriteOptions { Tag = "migration+sync & review" };
+			var key = new DataverseKey("emailaddress1", "ada@example.com");
+			var changeSet = service.CreateChangeSet()
+				.Create(new Account(), options: options)
+				.Update(key, new Contact(), options: options)
+				.Upsert(key, new Contact(), options: options)
+				.Delete<Contact>(key, options: options);
+
+			await changeSet.ExecuteAsync();
+
+			var payload = await capturedBatchContent!.ReadAsStringAsync();
+			Assert.Contains("POST /api/data/v9.2/accounts?tag=migration%2Bsync%20%26%20review HTTP/1.1", payload);
+			Assert.Contains("PATCH /api/data/v9.2/contacts(emailaddress1='ada@example.com')?tag=migration%2Bsync%20%26%20review HTTP/1.1", payload);
+			Assert.Contains("PUT /api/data/v9.2/contacts(emailaddress1='ada@example.com')?tag=migration%2Bsync%20%26%20review HTTP/1.1", payload);
+			Assert.Contains("DELETE /api/data/v9.2/contacts(emailaddress1='ada@example.com')?tag=migration%2Bsync%20%26%20review HTTP/1.1", payload);
+			Assert.DoesNotContain("MSCRM.Tag:", payload);
+		}
+
+		[Fact]
 		public async Task Inspecting_Operations_Does_Not_Change_Execute_Request_Behavior()
 		{
 			// Arrange

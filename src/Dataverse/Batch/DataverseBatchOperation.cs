@@ -65,7 +65,7 @@ namespace Mavrix.Common.Dataverse.Batch
 			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable
 		{
-			return new DataverseBatchOperation(HttpMethod.Post, GetSetName<TTable>(), CreateJsonContent(payload, jsonSerializerOptions), contentId, GetHeaders(options));
+			return new DataverseBatchOperation(HttpMethod.Post, GetUri(GetSetName<TTable>(), options), CreateJsonContent(payload, jsonSerializerOptions), contentId, GetHeaders(options));
 		}
 
 		/// <summary>
@@ -88,7 +88,7 @@ namespace Mavrix.Common.Dataverse.Batch
 		{
 			return new DataverseBatchOperation(
 				HttpMethod.Patch,
-				BuildEntityUri<TTable>(key),
+				GetUri(BuildEntityUri<TTable>(key), options),
 				CreateJsonContent(payload, jsonSerializerOptions),
 				contentId,
 				EnsureUpdateHeaders(GetHeaders(options)));
@@ -112,7 +112,7 @@ namespace Mavrix.Common.Dataverse.Batch
 			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable
 		{
-			return new DataverseBatchOperation(HttpMethod.Put, BuildEntityUri<TTable>(key), CreateJsonContent(payload, jsonSerializerOptions), contentId, GetHeaders(options));
+			return new DataverseBatchOperation(HttpMethod.Put, GetUri(BuildEntityUri<TTable>(key), options), CreateJsonContent(payload, jsonSerializerOptions), contentId, GetHeaders(options));
 		}
 
 		/// <summary>
@@ -129,7 +129,7 @@ namespace Mavrix.Common.Dataverse.Batch
 			DataverseWriteOptions? options = null)
 			where TTable : DataverseTable
 		{
-			return new DataverseBatchOperation(HttpMethod.Delete, BuildEntityUri<TTable>(key), null, contentId, GetHeaders(options));
+			return new DataverseBatchOperation(HttpMethod.Delete, GetUri(BuildEntityUri<TTable>(key), options), null, contentId, GetHeaders(options));
 		}
 
 		/// <summary>
@@ -183,6 +183,11 @@ namespace Mavrix.Common.Dataverse.Batch
 		{
 			return (options?.GetHeaders() ?? [])
 				.ToDictionary(header => header.Key, header => header.Value, StringComparer.OrdinalIgnoreCase);
+		}
+
+		private static string GetUri(string uri, DataverseWriteOptions? options)
+		{
+			return options?.AppendTagToUri(uri) ?? uri;
 		}
 
 		private static string GetSetName<TTable>() where TTable : DataverseTable

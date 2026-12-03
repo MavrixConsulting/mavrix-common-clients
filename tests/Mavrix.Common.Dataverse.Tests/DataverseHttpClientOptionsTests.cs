@@ -45,23 +45,29 @@ namespace Mavrix.Common.Dataverse.Tests
 			{
 				BypassBusinessLogic = DataverseBypassLogic.CustomSync,
 				CallerObjectId = Guid.Parse("11111111-1111-1111-1111-111111111111"),
-				Tag = "migration",
+				Tag = "migration+sync & review",
 				SuppressPowerAutomateFlows = true,
 				SuppressDuplicateDetection = true,
 				BypassStepIds = [Guid.Parse("22222222-2222-2222-2222-222222222222")]
 			};
 
-			await client.CreateAsync("accounts", new StringContent("{}"), options);
+			await client.CreateAsync("accounts?$select=name", new StringContent("{}"), options);
 			await client.UpdateAsync("accounts(00000000-0000-0000-0000-000000000001)", new StringContent("{}"), options);
+			await client.UpsertAsync("accounts(00000000-0000-0000-0000-000000000002)", new StringContent("{}"), options);
+			await client.DeleteAsync("accounts(00000000-0000-0000-0000-000000000003)", options);
 
 			Assert.Equal("CustomSync", handler.Requests[0]["MSCRM.BypassBusinessLogicExecution"]);
 			Assert.Equal("11111111-1111-1111-1111-111111111111", handler.Requests[0]["CallerObjectId"]);
-			Assert.Equal("migration", handler.Requests[0]["MSCRM.Tag"]);
+			Assert.Equal("https://org.crm4.dynamics.com/api/data/v9.2/accounts?$select=name&tag=migration%2Bsync%20%26%20review", handler.RequestUris[0]);
 			Assert.Equal("true", handler.Requests[0]["MSCRM.SuppressCallbackRegistrationExpanderJob"]);
 			Assert.Equal("true", handler.Requests[0]["MSCRM.SuppressDuplicateDetection"]);
 			Assert.Equal("22222222-2222-2222-2222-222222222222", handler.Requests[0]["MSCRM.BypassBusinessLogicExecutionStepIds"]);
+			Assert.DoesNotContain("MSCRM.Tag", handler.Requests[0].Keys);
+			Assert.Equal("https://org.crm4.dynamics.com/api/data/v9.2/accounts(00000000-0000-0000-0000-000000000001)?tag=migration%2Bsync%20%26%20review", handler.RequestUris[1]);
 			Assert.Equal("*", handler.Requests[1]["If-Match"]);
 			Assert.Equal("CustomSync", handler.Requests[1]["MSCRM.BypassBusinessLogicExecution"]);
+			Assert.Equal("https://org.crm4.dynamics.com/api/data/v9.2/accounts(00000000-0000-0000-0000-000000000002)?tag=migration%2Bsync%20%26%20review", handler.RequestUris[2]);
+			Assert.Equal("https://org.crm4.dynamics.com/api/data/v9.2/accounts(00000000-0000-0000-0000-000000000003)?tag=migration%2Bsync%20%26%20review", handler.RequestUris[3]);
 		}
 
 		[Fact]
@@ -106,10 +112,12 @@ namespace Mavrix.Common.Dataverse.Tests
 		private sealed class CaptureHandler(HttpResponseMessage response) : HttpMessageHandler
 		{
 			public List<Dictionary<string, string>> Requests { get; } = [];
+			public List<string> RequestUris { get; } = [];
 			public Dictionary<string, string> Headers => Requests.Last();
 
 			protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 			{
+				RequestUris.Add(request.RequestUri!.AbsoluteUri);
 				IEnumerable<KeyValuePair<string, IEnumerable<string>>> requestHeaders = request.Headers;
 				if (request.Content is not null)
 				{

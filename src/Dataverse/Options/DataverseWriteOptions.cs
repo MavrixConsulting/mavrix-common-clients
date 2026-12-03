@@ -26,9 +26,29 @@ namespace Mavrix.Common.Dataverse.Options
 		public bool? SuppressDuplicateDetection { get; init; }
 
 		/// <summary>
-		/// Gets a tag made available to plug-ins during request processing.
+		/// Gets a tag sent as a URL query parameter and made available to plug-ins during request processing.
 		/// </summary>
 		public string? Tag { get; init; }
+
+		internal string AppendTagToUri(string uri)
+		{
+			if (Tag is null)
+			{
+				return uri;
+			}
+
+			ArgumentException.ThrowIfNullOrWhiteSpace(Tag);
+
+			var fragmentIndex = uri.IndexOf('#');
+			var uriWithoutFragment = fragmentIndex >= 0 ? uri[..fragmentIndex] : uri;
+			var fragment = fragmentIndex >= 0 ? uri[fragmentIndex..] : string.Empty;
+			var hasQuery = uriWithoutFragment.Contains('?');
+			var separator = !hasQuery
+				? "?"
+				: uriWithoutFragment.EndsWith('?') || uriWithoutFragment.EndsWith('&') ? string.Empty : "&";
+
+			return $"{uriWithoutFragment}{separator}tag={Uri.EscapeDataString(Tag)}{fragment}";
+		}
 
 		internal KeyValuePair<string, string>[] GetHeaders()
 		{
@@ -78,12 +98,6 @@ namespace Mavrix.Common.Dataverse.Options
 				typedHeaders.Add(new KeyValuePair<string, string>(
 					"MSCRM.SuppressDuplicateDetection",
 					suppressDuplicateDetection.ToString().ToLowerInvariant()));
-			}
-
-			if (Tag is not null)
-			{
-				ArgumentException.ThrowIfNullOrWhiteSpace(Tag);
-				typedHeaders.Add(new KeyValuePair<string, string>("MSCRM.Tag", Tag));
 			}
 
 			return ToHeaders(typedHeaders);

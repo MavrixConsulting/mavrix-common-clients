@@ -147,7 +147,7 @@ namespace Mavrix.Common.Dataverse.Clients
 		/// <inheritdoc />
 		public async ValueTask<Guid?> CreateAsync(string uri, HttpContent content, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			var requestUri = new Uri($"{ApiUrl}/{uri}");
+			var requestUri = new Uri($"{ApiUrl}/{options?.AppendTagToUri(uri) ?? uri}");
 
 			var response = await SendAsync(HttpMethod.Post, requestUri, content, options?.GetHeaders() ?? [], cancellationToken);
 
@@ -293,7 +293,7 @@ namespace Mavrix.Common.Dataverse.Clients
 		/// <inheritdoc />
 		public async ValueTask UpdateAsync(string uri, HttpContent content, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			var requestUri = new Uri($"{ApiUrl}/{uri}");
+			var requestUri = new Uri($"{ApiUrl}/{options?.AppendTagToUri(uri) ?? uri}");
 
 			var headers = (options?.GetHeaders() ?? []).Append(new KeyValuePair<string, string>("If-Match", "*")).ToArray();
 
@@ -303,7 +303,7 @@ namespace Mavrix.Common.Dataverse.Clients
 		/// <inheritdoc />
 		public async ValueTask UpsertAsync(string uri, HttpContent content, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			var requestUri = new Uri($"{ApiUrl}/{uri}");
+			var requestUri = new Uri($"{ApiUrl}/{options?.AppendTagToUri(uri) ?? uri}");
 
 			await SendAsync(HttpMethod.Put, requestUri, content, options?.GetHeaders() ?? [], cancellationToken);
 		}
@@ -311,7 +311,7 @@ namespace Mavrix.Common.Dataverse.Clients
 		/// <inheritdoc />
 		public async ValueTask DeleteAsync(string uri, DataverseWriteOptions? options = null, CancellationToken cancellationToken = default)
 		{
-			var requestUri = new Uri($"{ApiUrl}/{uri}");
+			var requestUri = new Uri($"{ApiUrl}/{options?.AppendTagToUri(uri) ?? uri}");
 
 			try
 			{

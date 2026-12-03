@@ -96,15 +96,16 @@ namespace Mavrix.Common.Dataverse.Tests
 				op => { Assert.Equal(HttpMethod.Delete, op.Method); Assert.Equal(typeof(TestEntry), op.TableType); Assert.Null(op.Payload); });
 			Assert.Equal([1, 2, 3, 4], recorded.Operations.Select(operation => operation.ContentId));
 			var update = recorded.Operations[1];
-			Assert.Equal($"test_entries({id})", update.Uri);
+			Assert.Equal($"test_entries({id})?tag=override", update.Uri);
 			Assert.Equal("*", update.Headers["If-Match"]);
-			Assert.Equal("override", update.Headers["MSCRM.Tag"]);
+			Assert.DoesNotContain("MSCRM.Tag", update.Headers.Keys);
 			Assert.Equal("value", update.Headers["x-default"]);
 			Assert.Null(recorded.Operations[3].Content);
 			using var json = JsonDocument.Parse(await update.Content!.ReadAsStringAsync());
 			Assert.Equal(2, json.RootElement.GetProperty("statuscode").GetInt32());
 			Assert.False(json.RootElement.TryGetProperty("name", out _));
-			Assert.Equal("default", recorded.Operations[0].Headers["MSCRM.Tag"]);
+			Assert.Equal("test_entries?tag=default", recorded.Operations[0].Uri);
+			Assert.DoesNotContain("MSCRM.Tag", recorded.Operations[0].Headers.Keys);
 
 			using var cancellation = new CancellationTokenSource();
 			Assert.Same(result, await recorded.ExecuteAsync(cancellation.Token));
